@@ -1,1 +1,53 @@
-/home/raiden/programming/PdeFiniteDifferenceSolver/cmake/.gitignore.in
+# Prerequisites
+*.d
+
+# Compiled Object files
+*.slo
+*.lo
+*.o
+*.obj
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Compiled Dynamic libraries
+*.so
+*.dylib
+*.dll
+
+# Fortran module files
+*.mod
+*.smod
+
+# Compiled Static libraries
+*.lai
+*.la
+*.a
+*.lib
+
+# Executables
+*.exe
+*.out
+*.app
+
+# cmake builds
+cmake-*
+cmake-build-*
+
+# IDE
+.idea
+.vscode
+
+# vim
+*.sw*
+
+# synced files added by CmakeUtilities
+CMakePresets.json
+cmake/preset/user/
+IgnoreWarning.h
+.pre-commit-config.yaml
+.clang-format
+.clang-tidy
+.gitignore
+build.py

@@ -1,82 +1,77 @@
 include_guard()
 
-cmake_minimum_required(VERSION 3.14)
-project(CudaLight)
+cmake_minimum_required(VERSION 3.28)
+project(PdeFiniteDifferenceSolver VERSION 2.0.0 LANGUAGES C CXX)
 
-include(${CMAKE_SOURCE_DIR}/cmake/All.cmake)
-set(LANGUAGES_USE_CUDA ON CACHE BOOL "" FORCE)
+if (LANGUAGES_USE_CUDA)
+	set(_pde_default_cuda ON)
+else ()
+	set(_pde_default_cuda OFF)
+endif ()
 
-# forge
-#[[ requirements:
- 	sudo apt-get install libboost-all-dev
- 	sudo apt-get install libglfw3
- 	sudo apt-get install libglfw3-dev
- 	sudo apt-get install libfreetype6
- 	sudo apt-get install fontconfig
-	sudo apt-get install libglm-dev
-#]]
-set(BUILD_SHARED_LIBS_ORIGINAL ${BUILD_SHARED_LIBS})
-set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
-add_subdirectory(forge ${CMAKE_BINARY_DIR}/forge EXCLUDE_FROM_ALL)
-set(BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS_ORIGINAL} CACHE BOOL "" FORCE)
-mark_as_advanced(BUILD_SHARED_LIBS_ORIGINAL)
+option(PDE_USE_CUDA "Enable CUDA kernels and cuBLAS/cuSPARSE backend" ${_pde_default_cuda})
+option(PDE_USE_IMVIS "Enable ImVis interactive visualization integration" ON)
+set(PDE_LINEAR_ALGEBRA_DIR "" CACHE PATH "Path to LinearAlgebra repository (auto-detected if submodules/LinearAlgebra or ../LinearAlgebra exists)")
+set(PDE_IMVIS_DIR "" CACHE PATH "Path to imvis repository (auto-detected if submodules/imvis or ../imvis exists)")
 
-# CudaLight
-add_subdirectory(CudaLight ${CMAKE_BINARY_DIR}/CudaLight EXCLUDE_FROM_ALL)
+if (PDE_USE_CUDA)
+	set(LANGUAGES_USE_CUDA ON)
+	set(LA_USE_CUDA ON CACHE BOOL "" FORCE)
+	set(IMVIS_USE_CUDA ON CACHE BOOL "" FORCE)
+else ()
+	set(LA_USE_CUDA OFF CACHE BOOL "" FORCE)
+	set(IMVIS_USE_CUDA OFF CACHE BOOL "" FORCE)
+endif ()
 
-# PdeFiniteDifferenceKernels
-add_subdirectory(PdeFiniteDifferenceKernels ${CMAKE_BINARY_DIR}/PdeFiniteDifferenceKernels EXCLUDE_FROM_ALL)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/All.cmake)
 
-create_library(
-    NAME
-        PdeFiniteDifferenceSolverManager
-    SOURCES
-        PdeFiniteDifferenceSolverManager/FiniteDifferenceManager.cpp
-    DEPENDENCIES
-        CudaLight PdeFiniteDifferenceKernels
-    PUBLIC_INCLUDE_DIRECTORIES
-        PdeFiniteDifferenceSolverManager
-)
+# Locate LinearAlgebra (submodules/LinearAlgebra first, then sibling ../LinearAlgebra)
+if (NOT PDE_LINEAR_ALGEBRA_DIR)
+	if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodules/LinearAlgebra/CMakeLists.txt")
+		set(_pde_la_dir "${CMAKE_CURRENT_SOURCE_DIR}/submodules/LinearAlgebra")
+	elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../LinearAlgebra/CMakeLists.txt")
+		get_filename_component(_pde_la_dir "${CMAKE_CURRENT_SOURCE_DIR}/../LinearAlgebra" ABSOLUTE)
+	endif ()
+else ()
+	set(_pde_la_dir "${PDE_LINEAR_ALGEBRA_DIR}")
+endif ()
 
-create_executable(
-    NAME
-        PdeFiniteDifferenceSolver
-    SOURCES
-        PdeFiniteDifferenceSolver/main.cpp
-    DEPENDENCIES
-        PdeFiniteDifferenceSolverManager
-    PUBLIC_INCLUDE_DIRECTORIES
-	.
-)
+if (NOT _pde_la_dir OR NOT EXISTS "${_pde_la_dir}/CMakeLists.txt")
+	message(FATAL_ERROR "PdeFiniteDifferenceSolver: LinearAlgebra not found. Add submodules/LinearAlgebra or set PDE_LINEAR_ALGEBRA_DIR.")
+endif ()
 
-create_cuda_executable(
-    NAME
-        PdeFiniteDifferenceSolverGpuPlot
-    SOURCES
-        PdeFiniteDifferenceSolverGpuPlot/main.cu
-    DEPENDENCIES
-        PdeFiniteDifferenceSolverManager
-    PUBLIC_INCLUDE_DIRECTORIES
-	.
-    SYSTEM_DEPENDENCIES
-        forge
-)
+message(STATUS "PdeFiniteDifferenceSolver: Using LinearAlgebra from ${_pde_la_dir}")
+add_subdirectory("${_pde_la_dir}" "${CMAKE_BINARY_DIR}/LinearAlgebra" EXCLUDE_FROM_ALL)
 
-create_test(
-    NAME
-        PdeUnitTests
-    SOURCES
-        UnitTests/main.cpp
+# Optional ImVis integration (reuses the same LinearAlgebra target)
+set(_pde_has_imvis OFF)
+if (PDE_USE_IMVIS)
+	if (NOT PDE_IMVIS_DIR)
+		if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodules/imvis/CMakeLists.txt")
+			set(_pde_imvis_dir "${CMAKE_CURRENT_SOURCE_DIR}/submodules/imvis")
+		elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../imvis/CMakeLists.txt")
+			get_filename_component(_pde_imvis_dir "${CMAKE_CURRENT_SOURCE_DIR}/../imvis" ABSOLUTE)
+		endif ()
+	else ()
+		set(_pde_imvis_dir "${PDE_IMVIS_DIR}")
+	endif ()
 
-        UnitTests/AdvectionDiffusion1DTests.cpp
-        UnitTests/AdvectionDiffusion2DTests.cpp
+	if (_pde_imvis_dir AND EXISTS "${_pde_imvis_dir}/CMakeLists.txt")
+		message(STATUS "PdeFiniteDifferenceSolver: Using ImVis from ${_pde_imvis_dir}")
+		set(IMVIS_USE_LINEAR_ALGEBRA ON CACHE BOOL "" FORCE)
+		set(IMVIS_LINEAR_ALGEBRA_DIR "${_pde_la_dir}" CACHE PATH "" FORCE)
+		set(IMVIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+		add_subdirectory("${_pde_imvis_dir}" "${CMAKE_BINARY_DIR}/imvis" EXCLUDE_FROM_ALL)
+		set(_pde_has_imvis ON)
+	else ()
+		message(STATUS "PdeFiniteDifferenceSolver: ImVis not found; building without viewer (set PDE_IMVIS_DIR to enable)")
+	endif ()
+endif ()
 
-        UnitTests/WaveEquation1DTests.cpp
-        UnitTests/WaveEquation2DTests.cpp
-    PUBLIC_INCLUDE_DIRECTORIES
-        ${GTEST_INCLUDE_DIR}
-    DEPENDENCIES
-        PdeFiniteDifferenceSolverManager
-    SYSTEM_DEPENDENCIES
-        gtest pthread
-)
+add_subdirectory(PdeSolver)
+
+if (PROJECT_IS_TOP_LEVEL)
+	if (CMAKE_TESTING_ENABLED)
+		add_subdirectory(test/unit)
+	endif ()
+endif ()
