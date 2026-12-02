@@ -67,6 +67,43 @@ namespace pde
 			return Uniform(std::array<AxisSpec<RealT>, 3> { xAxis, yAxis, zAxis });
 		}
 
+		// Periodic uniform grid on [min, max): count distinct nodes x_i = min + i * (max - min) / count.
+		[[nodiscard]] static Grid Periodic(const std::array<AxisSpec<RealT>, DimT>& axes) noexcept
+		{
+			std::array<std::vector<RealT>, DimT> coords {};
+			for (std::size_t axis = 0; axis < DimT; ++axis)
+			{
+				const auto& spec = axes[axis];
+				assert(spec.count >= 2);
+				assert(spec.max > spec.min);
+
+				auto& axisCoords = coords[axis];
+				axisCoords.resize(spec.count);
+				const RealT dx = (spec.max - spec.min) / static_cast<RealT>(spec.count);
+				for (std::size_t i = 0; i < spec.count; ++i)
+					axisCoords[i] = spec.min + static_cast<RealT>(i) * dx;
+			}
+			return FromCoordinates(std::move(coords));
+		}
+
+		[[nodiscard]] static Grid Periodic(const AxisSpec<RealT>& xAxis) noexcept
+			requires (DimT == 1)
+		{
+			return Periodic(std::array<AxisSpec<RealT>, 1> { xAxis });
+		}
+
+		[[nodiscard]] static Grid Periodic(const AxisSpec<RealT>& xAxis, const AxisSpec<RealT>& yAxis) noexcept
+			requires (DimT == 2)
+		{
+			return Periodic(std::array<AxisSpec<RealT>, 2> { xAxis, yAxis });
+		}
+
+		[[nodiscard]] static Grid Periodic(const AxisSpec<RealT>& xAxis, const AxisSpec<RealT>& yAxis, const AxisSpec<RealT>& zAxis) noexcept
+			requires (DimT == 3)
+		{
+			return Periodic(std::array<AxisSpec<RealT>, 3> { xAxis, yAxis, zAxis });
+		}
+
 		[[nodiscard]] static Grid FromCoordinates(std::array<std::vector<RealT>, DimT> coords) noexcept
 		{
 			Grid grid {};

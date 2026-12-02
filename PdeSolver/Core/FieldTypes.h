@@ -34,7 +34,7 @@ namespace pde
 	template<std::floating_point RealT, la::Provider ProviderT>
 	struct FieldTraits<3, RealT, ProviderT>
 	{
-		using StorageType = la::ColumnRowDepthTensor<RealT, ProviderT>;
+		using StorageType = la::Tensor<RealT, ProviderT, la::TensorLayout::RowColSlice>;
 		using MutableViewType = decltype(std::declval<StorageType&>().View());
 		using ConstViewType = decltype(std::declval<const StorageType&>().View());
 	};
@@ -129,7 +129,7 @@ namespace pde
 		}
 		else
 		{
-			la::ColumnRowDepthTensor<RealT, la::host::defaultHostProvider> hostBuf(xs.size(), ys.size(), zs.size());
+			la::Tensor<RealT, la::host::defaultHostProvider, la::TensorLayout::RowColSlice> hostBuf(xs.size(), ys.size(), zs.size());
 			for (std::size_t k = 0; k < zs.size(); ++k)
 				for (std::size_t j = 0; j < ys.size(); ++j)
 					for (std::size_t i = 0; i < xs.size(); ++i)

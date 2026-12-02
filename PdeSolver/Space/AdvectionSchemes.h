@@ -1,0 +1,77 @@
+#pragma once
+
+#include <concepts>
+#include <cstddef>
+#include <type_traits>
+
+namespace pde
+{
+	struct Upwind1
+	{
+		static constexpr std::size_t order = 1;
+		static constexpr std::size_t ghostCells = 1;
+	};
+
+	enum class FluxLimiter
+	{
+		Minmod,
+		VanLeer,
+		Superbee,
+		Mc
+	};
+
+	template<FluxLimiter LimiterT = FluxLimiter::VanLeer>
+	struct MusclTvd
+	{
+		static constexpr std::size_t order = 2;
+		static constexpr std::size_t ghostCells = 2;
+		static constexpr FluxLimiter limiter = LimiterT;
+	};
+
+	using MusclMinmod = MusclTvd<FluxLimiter::Minmod>;
+	using MusclVanLeer = MusclTvd<FluxLimiter::VanLeer>;
+	using MusclSuperbee = MusclTvd<FluxLimiter::Superbee>;
+	using MusclMc = MusclTvd<FluxLimiter::Mc>;
+
+	enum class WenoWeighting
+	{
+		JiangShu,
+		Z
+	};
+
+	template<std::floating_point RealT, WenoWeighting WeightingT>
+	[[nodiscard]] consteval RealT DefaultWenoEpsilon() noexcept
+	{
+		if constexpr (WeightingT == WenoWeighting::Z)
+		{
+			if constexpr (std::is_same_v<RealT, float>)
+				return 1e-12f;
+			else
+				return static_cast<RealT>(1e-40);
+		}
+		else
+			return static_cast<RealT>(1e-6);
+	}
+
+	template<std::size_t OrderT, WenoWeighting WeightingT = WenoWeighting::Z>
+		requires (OrderT == 3 || OrderT == 5 || OrderT == 9)
+	struct WenoScheme
+	{
+		static constexpr std::size_t order = OrderT;
+		static constexpr std::size_t ghostCells = (OrderT + 1) / 2;
+		static constexpr WenoWeighting weighting = WeightingT;
+
+		template<std::floating_point RealT>
+		[[nodiscard]] static consteval RealT Epsilon() noexcept
+		{
+			return DefaultWenoEpsilon<RealT, WeightingT>();
+		}
+	};
+
+	using Weno3Js = WenoScheme<3, WenoWeighting::JiangShu>;
+	using Weno3Z = WenoScheme<3, WenoWeighting::Z>;
+	using Weno5Js = WenoScheme<5, WenoWeighting::JiangShu>;
+	using Weno5Z = WenoScheme<5, WenoWeighting::Z>;
+	using Weno9Js = WenoScheme<9, WenoWeighting::JiangShu>;
+	using Weno9Z = WenoScheme<9, WenoWeighting::Z>;
+}	 // namespace pde
