@@ -20,3 +20,10 @@ create_test(
 		DEPENDENCIES PdeSolver
 		SYSTEM_DEPENDENCIES GTest::gtest_main
 )
+
+create_test(
+		NAME SolverTests
+		SOURCES SolverTests.cpp
+		DEPENDENCIES PdeSolver
+		SYSTEM_DEPENDENCIES GTest::gtest_main
+)

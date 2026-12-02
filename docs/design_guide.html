@@ -1,0 +1,1463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PdeFiniteDifferenceSolver — Architecture, API &amp; Implementation Guide</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg-panel: #161b22;
+    --bg-elev: #1c222b;
+    --bg-code: #0b0f14;
+    --border: #30363d;
+    --border-soft: #21262d;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-2: #7ee787;
+    --accent-3: #d2a8ff;
+    --accent-warn: #f0883e;
+    --accent-pink: #ff7b72;
+    --radius: 10px;
+    --mono: "JetBrains Mono", "Fira Code", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.62;
+    display: flex;
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  aside.sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    width: 270px;
+    flex-shrink: 0;
+    background: var(--bg-panel);
+    border-right: 1px solid var(--border);
+    padding: 24px 18px;
+    overflow-y: auto;
+  }
+  .brand {
+    font-weight: 700;
+    font-size: 1.05rem;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  .brand span { color: var(--accent); }
+  .subtitle {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .nav-group {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    margin: 16px 0 6px 8px;
+    font-weight: 600;
+  }
+  .sidebar a {
+    display: block;
+    padding: 6px 10px;
+    border-radius: 6px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.87rem;
+    transition: background 0.15s, color 0.15s;
+  }
+  .sidebar a:hover, .sidebar a.active {
+    background: rgba(88, 166, 255, 0.12);
+    color: var(--accent);
+  }
+
+  /* Main content */
+  main {
+    flex: 1;
+    max-width: 1120px;
+    padding: 36px 48px 96px;
+    margin: 0 auto;
+    min-width: 0;
+  }
+
+  .hero {
+    background: linear-gradient(135deg, rgba(88,166,255,0.12), rgba(210,168,255,0.08));
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 28px 32px;
+    margin-bottom: 36px;
+  }
+  .hero h1 {
+    margin: 0 0 8px;
+    font-size: 1.95rem;
+    letter-spacing: -0.02em;
+  }
+  .hero p {
+    margin: 0 0 16px;
+    color: var(--text-muted);
+    max-width: 78ch;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .badge {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .badge.blue { border-color: rgba(88,166,255,0.45); color: var(--accent); }
+  .badge.green { border-color: rgba(126,231,135,0.45); color: var(--accent-2); }
+  .badge.purple { border-color: rgba(210,168,255,0.45); color: var(--accent-3); }
+  .badge.orange { border-color: rgba(240,136,62,0.45); color: var(--accent-warn); }
+
+  section {
+    margin-bottom: 48px;
+    scroll-margin-top: 24px;
+  }
+  h2 {
+    font-size: 1.45rem;
+    margin: 0 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    letter-spacing: -0.01em;
+  }
+  h3 {
+    font-size: 1.08rem;
+    margin: 22px 0 10px;
+    color: var(--accent);
+  }
+  p { margin: 0 0 12px; }
+  ul { margin: 0 0 14px; padding-left: 22px; }
+  li { margin-bottom: 5px; }
+
+  /* Cards & Grids */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 16px;
+    margin: 16px 0;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px;
+    margin: 16px 0;
+  }
+  .card {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .card h4 {
+    margin: 0 0 8px;
+    font-size: 0.98rem;
+    color: var(--text);
+  }
+  .card p, .card li {
+    font-size: 0.89rem;
+    color: var(--text-muted);
+  }
+
+  /* Callouts */
+  .callout {
+    border-left: 3px solid var(--accent);
+    background: rgba(88, 166, 255, 0.07);
+    padding: 12px 16px;
+    border-radius: 0 8px 8px 0;
+    margin: 16px 0;
+    font-size: 0.92rem;
+  }
+  .callout.green { border-left-color: var(--accent-2); background: rgba(126,231,135,0.07); }
+  .callout.warn { border-left-color: var(--accent-warn); background: rgba(240,136,62,0.08); }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0 20px;
+    font-size: 0.88rem;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-soft);
+    vertical-align: top;
+  }
+  th {
+    background: var(--bg-elev);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  tr:last-child td { border-bottom: none; }
+
+  /* Code blocks */
+  code {
+    font-family: var(--mono);
+    font-size: 0.84em;
+    background: rgba(110,118,129,0.2);
+    padding: 2px 5px;
+    border-radius: 4px;
+    color: #f0f6fc;
+  }
+  .code-wrap {
+    position: relative;
+    margin: 14px 0 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-code);
+    overflow: hidden;
+  }
+  .code-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 14px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border-soft);
+    font-family: var(--mono);
+    font-size: 0.77rem;
+    color: var(--text-muted);
+  }
+  .copy-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: 5px;
+    padding: 2px 9px;
+    font-size: 0.74rem;
+    cursor: pointer;
+    font-family: var(--sans);
+  }
+  .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+  pre {
+    margin: 0;
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    line-height: 1.55;
+    tab-size: 4;
+    color: #e6edf3;
+  }
+  .kw { color: #ff7b72; }
+  .ty { color: #ffa657; }
+  .fn { color: #d2a8ff; }
+  .cm { color: #8b949e; font-style: italic; }
+  .st { color: #a5d6ff; }
+  .nu { color: #79c0ff; }
+  .pp { color: #ff7b72; }
+
+  /* Tabs */
+  .tabs {
+    margin: 16px 0 22px;
+  }
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+  }
+  .tab-btn {
+    background: var(--bg-panel);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    font-weight: 500;
+    transition: all 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); border-color: var(--accent); }
+  .tab-btn.active {
+    background: rgba(88,166,255,0.16);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* Architecture diagram */
+  .arch-box {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin: 16px 0;
+    overflow-x: auto;
+  }
+  .layer {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .layer:last-child { margin-bottom: 0; }
+  .layer-label {
+    width: 145px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+  .layer-items {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .node {
+    flex: 1 1 135px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 12px;
+    font-size: 0.83rem;
+  }
+  .node strong { display: block; color: var(--text); font-size: 0.86rem; }
+  .node span { color: var(--text-muted); font-size: 0.77rem; }
+  .node.b { border-top: 2px solid var(--accent); }
+  .node.g { border-top: 2px solid var(--accent-2); }
+  .node.p { border-top: 2px solid var(--accent-3); }
+  .node.o { border-top: 2px solid var(--accent-warn); }
+
+  /* Formula box */
+  .formula {
+    background: var(--bg-code);
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    color: #c9d1d9;
+    margin: 10px 0 14px;
+    overflow-x: auto;
+  }
+
+  /* Filter pills */
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .pill {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .pill.active {
+    background: rgba(126,231,135,0.15);
+    border-color: var(--accent-2);
+    color: var(--accent-2);
+  }
+
+  @media (max-width: 900px) {
+    body { flex-direction: column; }
+    aside.sidebar { position: static; width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    main { padding: 24px 18px 64px; }
+  }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">Pde<span>FiniteDifference</span>Solver</div>
+  <div class="subtitle">C++20/23 Redesign &bull; 1D / 2D / 3D</div>
+
+  <div class="nav-group">Overview</div>
+  <a href="#architecture" class="active">1. Architecture &amp; Layers</a>
+  <a href="#layout">2. Directory &amp; Dependencies</a>
+  <a href="#upstream">3. Upstream Additions (LA / Simd)</a>
+
+  <div class="nav-group">API Design</div>
+  <a href="#core-api">4. Grid, BCs &amp; Problems</a>
+  <a href="#solver-matrix">5. Solver Matrix (Filterable)</a>
+  <a href="#weno">6. WENO3 / WENO5 / WENO9</a>
+  <a href="#adi-imex">7. ADI, IMEX &amp; Wave Solvers</a>
+
+  <div class="nav-group">Implementation</div>
+  <a href="#kernels">8. Inlined Host &amp; CUDA Kernels</a>
+  <a href="#examples">9. Usage Examples (1D/2D/3D)</a>
+  <a href="#imvis">10. ImVis Live Studio</a>
+  <a href="#roadmap">11. Implementation Roadmap</a>
+</aside>
+
+<main>
+  <div class="hero">
+    <h1>PdeFiniteDifferenceSolver &mdash; API &amp; Implementation Guide</h1>
+    <p>
+      A clean C++20/23 rewrite for solving <strong>Pure Parabolic</strong>, <strong>Pure Hyperbolic (1st &amp; 2nd order)</strong>,
+      and <strong>Advection-Diffusion</strong> PDEs in <strong>1D, 2D, and 3D</strong> &mdash; combining classic learning methods with
+      state-of-the-art solvers (WENO3/5/9-Z, MUSCL-TVD, SSP-RK3, Velocity-Verlet, TR-BDF2, ADI, IMEX), built directly on
+      <code>LinearAlgebra</code>, <code>Simd</code>, <code>ImVis</code>, and latest <code>CmakeUtilities</code>.
+    </p>
+    <div class="badges">
+      <span class="badge blue">C++20 / C++23 &bull; float &amp; double</span>
+      <span class="badge green">1D &bull; 2D &bull; 3D</span>
+      <span class="badge purple">LinearAlgebra + Simd</span>
+      <span class="badge orange">Optional CUDA + ImVis Zero-Copy</span>
+      <span class="badge">constexpr-first Kernels</span>
+      <span class="badge">Zero #pragma region</span>
+    </div>
+  </div>
+
+  <!-- 1. ARCHITECTURE -->
+  <section id="architecture">
+    <h2>1. Orthogonal Architecture</h2>
+    <p>
+      Instead of a 3-level CRTP + <code>virtual</code> hierarchy coupled to dense <code>N &times; N</code> matrices, the library composes
+      five orthogonal concepts parameterized on <code>&lt;std::floating_point RealT, la::Provider ProviderT&gt;</code>.
+      Invalid combinations (e.g., <code>VelocityVerlet</code> on <code>ParabolicPde</code>, or <code>LaxWendroff</code> with <code>ImplicitEuler</code>)
+      are rejected at <strong>compile time</strong> via C++20 concepts.
+    </p>
+
+    <div class="arch-box">
+      <div class="layer">
+        <div class="layer-label">Apps &amp; Viz</div>
+        <div class="layer-items">
+          <div class="node p"><strong>PdeViewer (ImVis)</strong><span>Live 1D Plot2D, 2D Imagesc/SurfC, 3D Slice3D/VolShow, Spy(A), SVG/PNG export</span></div>
+          <div class="node p"><strong>PdeCli &amp; UnitTests</strong><span>Headless sweeps, MMS convergence order tests, conservation &amp; stability tests</span></div>
+        </div>
+      </div>
+      <div class="layer">
+        <div class="layer-label">Solver Facade</div>
+        <div class="layer-items">
+          <div class="node b"><strong>Solver&lt;ProblemT, SpaceT, TimeT&gt; (Non-Owning State)</strong><span>Step(uNext, uCurr, dt), Step(u, dt), Advance(u, timeGrid), CflNumber(dt), PecletNumber()</span></div>
+        </div>
+      </div>
+      <div class="layer">
+        <div class="layer-label">Physics &amp; Numerics</div>
+        <div class="layer-items">
+          <div class="node g"><strong>Problems</strong><span>ParabolicPde, AdvectionPde, WavePde, AdvectionDiffusionPde (1D/2D/3D)</span></div>
+          <div class="node g"><strong>Space Schemes</strong><span>Central2/4, Upwind1, LaxWendroff, MusclTvd, Weno3/5/9 (JS &amp; Z)</span></div>
+          <div class="node g"><strong>Time Integrators</strong><span>Euler, RK2/3/4, SSP-RK2/3, Verlet, Newmark, CN, TR-BDF2, ADI, IMEX</span></div>
+        </div>
+      </div>
+      <div class="layer">
+        <div class="layer-label">Execution</div>
+        <div class="layer-items">
+          <div class="node o"><strong>pde::host::kernel</strong><span>Matrix-free SIMD stencils, ghost BCs, TVD &amp; WENO3/5/9 (&lt;Simd.h&gt;)</span></div>
+          <div class="node o"><strong>pde::device::kernel</strong><span>Inlined .cu kernels (float/double), grid-stride &amp; 2D/3D blocks (PDE_USE_CUDA)</span></div>
+          <div class="node o"><strong>LinearAlgebra</strong><span>Vector/Matrix/Tensor, TridiagonalSolver, BatchedTridiagonalSolver (CPU+GPU), CG, BiCGSTAB, PARDISO</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout green">
+      <strong>True Tier-0 Zero-Copy (Non-Owning State):</strong>
+      <code>pde::Solver</code> does <em>not</em> own the solution vector/matrix/tensor &mdash; it owns only its operator/factorization/scratch workspace
+      and operates directly on caller-provided <code>la::VectorView</code> / <code>la::MatrixView</code> / <code>la::TensorView</code>
+      (or owning <code>la::</code> objects). With <code>ImVis::PingPongGlCudaMatrix</code> / <code>PingPongGlCudaVolume</code>,
+      <code>solver.Step(uNext.View(), uCurr.View())</code> writes straight into the mapped OpenGL SSBO (<strong>0 H2D, 0 D2H, 0 D2D</strong>).
+    </div>
+  </section>
+
+  <!-- 2. LAYOUT -->
+  <section id="layout">
+    <h2>2. Repository &amp; Dependency Layout</h2>
+    <div class="grid-2">
+      <div class="code-wrap">
+        <div class="code-header"><span>Repository Tree</span></div>
+<pre>PdeFiniteDifferenceSolver/
+├── CMakeLists.txt
+├── CMakePresets.json              <span class="cm"># from latest CmakeUtilities</span>
+├── cmake/                         <span class="cm"># CmakeUtilities submodule</span>
+├── submodules/
+│   ├── LinearAlgebra/             <span class="cm"># brings Simd &amp; NpyCpp</span>
+│   └── imvis/                     <span class="cm"># optional (PDE_USE_IMVIS)</span>
+├── PdeSolver/
+│   ├── CMakeLists.txt
+│   ├── PdeSolver.h
+│   ├── Core/
+│   │   ├── Concepts.h
+│   │   ├── Grid.h                 <span class="cm"># Grid1D, Grid2D, Grid3D (uniform &amp; non-uniform)</span>
+│   │   ├── TimeGrid.h             <span class="cm"># Uniform, NonUniform, AdaptiveCfl time discretization</span>
+│   │   ├── BoundaryCondition.h    <span class="cm"># Dirichlet/Neumann/Robin/Periodic/Outflow</span>
+│   │   ├── FieldTypes.h           <span class="cm"># 1D/2D/3D la:: storage traits</span>
+│   │   └── Diagnostics.h          <span class="cm"># CFL, Fourier, Peclet, L1/L2/Linf, Energy</span>
+│   ├── Problems/
+│   │   ├── ParabolicPde.h
+│   │   ├── AdvectionPde.h         <span class="cm"># Linear + optional Burgers flux</span>
+│   │   ├── WavePde.h              <span class="cm"># u0 + v0 initial state</span>
+│   │   └── AdvectionDiffusionPde.h
+│   ├── Space/
+│   │   ├── DiffusionSchemes.h     <span class="cm"># Central2, Central4</span>
+│   │   ├── AdvectionSchemes.h     <span class="cm"># Upwind1, Central2, MusclTvd, Weno&lt;3|5|9&gt;</span>
+│   │   └── SparseAssembly.h       <span class="cm"># Tridiagonal, StridedTridiagonal, CSR</span>
+│   ├── Time/
+│   │   ├── ExplicitRungeKutta.h   <span class="cm"># Euler, RK2/3/4, SSP-RK2, SSP-RK3</span>
+│   │   ├── SpaceTimeSchemes.h     <span class="cm"># LaxFriedrichs, LaxWendroff, MacCormack</span>
+│   │   ├── WaveIntegrators.h      <span class="cm"># VelocityVerlet, NewmarkBeta, EulerWave</span>
+│   │   ├── ImplicitIntegrators.h  <span class="cm"># ImplicitEuler, CrankNicolson, TrBdf2, Bdf2</span>
+│   │   ├── AdiIntegrators.h       <span class="cm"># PeacemanRachford, DouglasRachford, HV-ADI</span>
+│   │   └── ImexIntegrators.h      <span class="cm"># ImexSbdf2, ImexArk2</span>
+│   ├── Solvers/
+│   │   ├── Solver.h / Solver.tpp
+│   │   └── LinearSystemAdapter.h  <span class="cm"># wraps la:: Tridiag/Batched/CG/BiCGSTAB/PARDISO</span>
+│   └── Kernels/
+│       ├── Host/                  <span class="cm"># pde::host::kernel (&lt;Simd.h&gt;, __restrict)</span>
+│       └── Device/                <span class="cm"># pde::device::kernel (.h + .cu, extern template)</span>
+├── apps/
+│   ├── PdeCli/
+│   └── PdeViewer/                 <span class="cm"># Interactive ImVis app</span>
+└── test/
+    └── unit/                      <span class="cm"># Analytical, MMS order, stability, conservation</span></pre>
+      </div>
+
+      <div class="card">
+        <h4>CMake Wiring (Shared <code>LinearAlgebra</code>)</h4>
+        <p>
+          Because <code>imvis</code> also references <code>LinearAlgebra</code> and <code>LinearAlgebra/CMakeLists.txt</code>
+          starts with <code>include_guard()</code>, adding <code>LinearAlgebra</code> first guarantees a single shared target:
+        </p>
+        <div class="code-wrap">
+          <div class="code-header"><span>CMakeLists.txt (excerpt)</span></div>
+<pre><span class="fn">cmake_minimum_required</span>(VERSION 3.28)
+<span class="fn">project</span>(PdeFiniteDifferenceSolver LANGUAGES C CXX)
+
+<span class="fn">option</span>(PDE_USE_CUDA <span class="st">"Enable CUDA kernels and cuBLAS/cuSPARSE"</span> OFF)
+<span class="fn">option</span>(PDE_USE_IMVIS <span class="st">"Build interactive ImVis viewer"</span> ON)
+
+<span class="kw">if</span> (PDE_USE_CUDA)
+	<span class="fn">set</span>(LANGUAGES_USE_CUDA ON)
+	<span class="fn">set</span>(LA_USE_CUDA ON CACHE BOOL <span class="st">""</span> FORCE)
+	<span class="fn">set</span>(IMVIS_USE_CUDA ON CACHE BOOL <span class="st">""</span> FORCE)
+<span class="kw">else</span> ()
+	<span class="fn">set</span>(LA_USE_CUDA OFF CACHE BOOL <span class="st">""</span> FORCE)
+	<span class="fn">set</span>(IMVIS_USE_CUDA OFF CACHE BOOL <span class="st">""</span> FORCE)
+<span class="kw">endif</span> ()
+
+<span class="fn">include</span>(${CMAKE_CURRENT_SOURCE_DIR}/cmake/All.cmake)
+
+<span class="cm"># 1. Add LinearAlgebra first (also brings Simd)</span>
+<span class="fn">add_subdirectory</span>(submodules/LinearAlgebra EXCLUDE_FROM_ALL)
+
+<span class="cm"># 2. Point ImVis at the same LinearAlgebra (include_guard avoids dupes)</span>
+<span class="kw">if</span> (PDE_USE_IMVIS)
+	<span class="fn">set</span>(IMVIS_LINEAR_ALGEBRA_DIR <span class="st">"${CMAKE_CURRENT_SOURCE_DIR}/submodules/LinearAlgebra"</span> CACHE PATH <span class="st">""</span> FORCE)
+	<span class="fn">set</span>(IMVIS_BUILD_EXAMPLES OFF CACHE BOOL <span class="st">""</span> FORCE)
+	<span class="fn">add_subdirectory</span>(submodules/imvis EXCLUDE_FROM_ALL)
+<span class="kw">endif</span> ()</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. UPSTREAM ADDITIONS -->
+  <section id="upstream">
+    <h2>3. Planned Additions to <code>LinearAlgebra</code> &amp; <code>Simd</code></h2>
+    <p>
+      Rather than duplicating linear algebra or SIMD intrinsics inside <code>PdeFiniteDifferenceSolver</code>, missing
+      building blocks go directly into your upstream libraries:
+    </p>
+    <div class="grid-3">
+      <div class="card">
+        <h4>1. CPU <code>BatchedTridiagonalSolver</code> (<code>LinearAlgebra</code>)</h4>
+        <p>
+          Currently guarded by <code>#ifndef LA_USE_CUDA #error</code>. We will add a host specialization using
+          <code>la::host::kernel</code> + <code>&lt;Simd.h&gt;</code> that factors &amp; solves <code>StridedTridiagonalMatrices</code>
+          in parallel across SIMD lanes (vectorizing across columns/pencils for 2D &amp; 3D ADI).
+        </p>
+      </div>
+      <div class="card">
+        <h4>2. Cyclic (Periodic) Tridiagonal Solver (<code>LinearAlgebra</code>)</h4>
+        <p>
+          Sherman-Morrison wrapper over <code>TridiagonalSolver</code> / <code>BatchedTridiagonalSolver</code>
+          so periodic boundary conditions work with $O(N)$ complexity in 1D implicit and 2D/3D ADI.
+        </p>
+      </div>
+      <div class="card">
+        <h4>3. SIMD Stencil Helpers (<code>Simd</code>)</h4>
+        <p>
+          Reuse <code>simd::LaneCount&lt;RealT&gt;()</code>, FMA, <code>Abs</code>, <code>Min</code>, <code>Max</code>,
+          and sign/select ops from <code>&lt;Simd.h&gt;</code>. Any missing ops needed by TVD flux limiters or WENO3/5/9
+          will be added directly to <code>Simd</code> with unit tests.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. CORE API -->
+  <section id="core-api">
+    <h2>4. Core API: Grid, Boundary Conditions &amp; Problems</h2>
+
+    <div class="tabs" data-tabs="core">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="grid">Grid&lt;Dim, RealT&gt;</button>
+        <button class="tab-btn" data-tab="bc">BoundaryCondition</button>
+        <button class="tab-btn" data-tab="problems">PDE Problems</button>
+        <button class="tab-btn" data-tab="solver-iface">Solver Interface</button>
+      </div>
+
+      <div class="tab-pane active" data-pane="grid">
+        <div class="code-wrap">
+          <div class="code-header"><span>PdeSolver/Core/Grid.h</span><button class="copy-btn">Copy</button></div>
+<pre><span class="pp">#pragma once</span>
+
+<span class="pp">#include</span> <span class="st">&lt;array&gt;</span>
+<span class="pp">#include</span> <span class="st">&lt;concepts&gt;</span>
+<span class="pp">#include</span> <span class="st">&lt;cstddef&gt;</span>
+<span class="pp">#include</span> <span class="st">&lt;vector&gt;</span>
+
+<span class="kw">namespace</span> pde
+{
+	<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>&gt;
+	<span class="kw">struct</span> AxisSpec
+	{
+		RealT min = RealT { <span class="nu">0</span> };
+		RealT max = RealT { <span class="nu">1</span> };
+		std::size_t count = <span class="nu">128</span>;
+	};
+
+	<span class="kw">template</span>&lt;std::size_t DimT, <span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>&gt;
+		<span class="kw">requires</span> (DimT &gt;= <span class="nu">1</span> &amp;&amp; DimT &lt;= <span class="nu">3</span>)
+	<span class="kw">class</span> Grid
+	{
+	<span class="kw">public</span>:
+		<span class="kw">static constexpr</span> std::size_t dimensions = DimT;
+
+		[[nodiscard]] <span class="kw">static</span> Grid <span class="fn">Uniform</span>(<span class="kw">const</span> std::array&lt;AxisSpec&lt;RealT&gt;, DimT&gt;&amp; axes) <span class="kw">noexcept</span>;
+		[[nodiscard]] <span class="kw">static</span> Grid <span class="fn">FromCoordinates</span>(std::array&lt;std::vector&lt;RealT&gt;, DimT&gt; coords) <span class="kw">noexcept</span>;
+
+		[[nodiscard]] std::size_t <span class="fn">Count</span>(<span class="kw">const</span> std::size_t axis) <span class="kw">const noexcept</span>;
+		[[nodiscard]] std::size_t <span class="fn">TotalPoints</span>() <span class="kw">const noexcept</span>;
+		[[nodiscard]] RealT <span class="fn">MinSpacing</span>() <span class="kw">const noexcept</span>;
+		[[nodiscard]] <span class="kw">const</span> std::vector&lt;RealT&gt;&amp; <span class="fn">Coordinates</span>(<span class="kw">const</span> std::size_t axis) <span class="kw">const noexcept</span>;
+		[[nodiscard]] <span class="kw">const</span> std::vector&lt;RealT&gt;&amp; <span class="fn">Spacings</span>(<span class="kw">const</span> std::size_t axis) <span class="kw">const noexcept</span>;
+
+	<span class="kw">private</span>:
+		std::array&lt;std::vector&lt;RealT&gt;, DimT&gt; _coords {};
+		std::array&lt;std::vector&lt;RealT&gt;, DimT&gt; _spacings {};
+	};
+
+	<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>&gt;
+	<span class="kw">class</span> TimeGrid
+	{
+	<span class="kw">public</span>:
+		[[nodiscard]] <span class="kw">static</span> TimeGrid <span class="fn">Uniform</span>(<span class="kw">const</span> RealT t0, <span class="kw">const</span> RealT tEnd, <span class="kw">const</span> std::size_t nSteps) <span class="kw">noexcept</span>;
+		[[nodiscard]] <span class="kw">static</span> TimeGrid <span class="fn">UniformDt</span>(<span class="kw">const</span> RealT t0, <span class="kw">const</span> RealT dt, <span class="kw">const</span> std::size_t nSteps) <span class="kw">noexcept</span>;
+		[[nodiscard]] <span class="kw">static</span> TimeGrid <span class="fn">FromTimes</span>(std::vector&lt;RealT&gt; times) <span class="kw">noexcept</span>;
+
+		[[nodiscard]] std::size_t <span class="fn">NumSteps</span>() <span class="kw">const noexcept</span>;
+		[[nodiscard]] RealT <span class="fn">StepSize</span>(<span class="kw">const</span> std::size_t stepIndex) <span class="kw">const noexcept</span>;
+		[[nodiscard]] RealT <span class="fn">TimeAt</span>(<span class="kw">const</span> std::size_t stepIndex) <span class="kw">const noexcept</span>;
+
+	<span class="kw">private</span>:
+		std::vector&lt;RealT&gt; _times {};
+	};
+
+	<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>&gt; <span class="kw">using</span> Grid1D = Grid&lt;<span class="nu">1</span>, RealT&gt;;
+	<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>&gt; <span class="kw">using</span> Grid2D = Grid&lt;<span class="nu">2</span>, RealT&gt;;
+	<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>&gt; <span class="kw">using</span> Grid3D = Grid&lt;<span class="nu">3</span>, RealT&gt;;
+}	 <span class="cm">// namespace pde</span></pre>
+        </div>
+      </div>
+
+      <div class="tab-pane" data-pane="bc">
+        <div class="code-wrap">
+          <div class="code-header"><span>PdeSolver/Core/BoundaryCondition.h</span><button class="copy-btn">Copy</button></div>
+<pre><span class="kw">namespace</span> pde
+{
+	<span class="kw">enum class</span> BoundaryType
+	{
+		Dirichlet,	 <span class="cm">// u = value</span>
+		Neumann,	 <span class="cm">// du/dn = value</span>
+		Robin,		 <span class="cm">// alpha * u + beta * du/dn = value</span>
+		Periodic,	 <span class="cm">// u(-k) = u(N - k)</span>
+		Outflow		 <span class="cm">// zero-gradient / Sommerfeld absorbing for hyperbolic</span>
+	};
+
+	<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>&gt;
+	<span class="kw">struct</span> BoundaryCondition
+	{
+		BoundaryType type = BoundaryType::Dirichlet;
+		RealT value = RealT { <span class="nu">0</span> };
+		RealT alpha = RealT { <span class="nu">1</span> };	 <span class="cm">// Robin u coefficient</span>
+		RealT beta = RealT { <span class="nu">0</span> };	 <span class="cm">// Robin du/dn coefficient</span>
+
+		[[nodiscard]] <span class="kw">static constexpr</span> BoundaryCondition <span class="fn">Dirichlet</span>(<span class="kw">const</span> RealT val = RealT { <span class="nu">0</span> }) <span class="kw">noexcept</span>;
+		[[nodiscard]] <span class="kw">static constexpr</span> BoundaryCondition <span class="fn">Neumann</span>(<span class="kw">const</span> RealT flux = RealT { <span class="nu">0</span> }) <span class="kw">noexcept</span>;
+		[[nodiscard]] <span class="kw">static constexpr</span> BoundaryCondition <span class="fn">Robin</span>(<span class="kw">const</span> RealT a, <span class="kw">const</span> RealT b, <span class="kw">const</span> RealT rhs) <span class="kw">noexcept</span>;
+		[[nodiscard]] <span class="kw">static constexpr</span> BoundaryCondition <span class="fn">Periodic</span>() <span class="kw">noexcept</span>;
+		[[nodiscard]] <span class="kw">static constexpr</span> BoundaryCondition <span class="fn">Outflow</span>() <span class="kw">noexcept</span>;
+	};
+
+	<span class="cm">// 2*DimT faces: { xMin, xMax } in 1D; { xMin, xMax, yMin, yMax } in 2D; + { zMin, zMax } in 3D</span>
+	<span class="kw">template</span>&lt;std::size_t DimT, <span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>&gt;
+	<span class="kw">struct</span> BoundarySet
+	{
+		std::array&lt;BoundaryCondition&lt;RealT&gt;, <span class="nu">2</span> * DimT&gt; faces {};
+
+		[[nodiscard]] <span class="kw">static constexpr</span> BoundarySet <span class="fn">All</span>(<span class="kw">const</span> BoundaryCondition&lt;RealT&gt;&amp; bc) <span class="kw">noexcept</span>;
+		[[nodiscard]] <span class="kw">static constexpr</span> BoundarySet <span class="fn">Periodic</span>() <span class="kw">noexcept</span>;
+	};
+}	 <span class="cm">// namespace pde</span></pre>
+        </div>
+      </div>
+
+      <div class="tab-pane" data-pane="problems">
+        <div class="code-wrap">
+          <div class="code-header"><span>PdeSolver/Problems/*.h</span><button class="copy-btn">Copy</button></div>
+<pre><span class="kw">namespace</span> pde
+{
+	<span class="cm">// 1. Pure Parabolic: u_t = div(D grad u) + f</span>
+	<span class="kw">template</span>&lt;std::size_t DimT, <span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>, la::Provider ProviderT = la::defaultProvider&gt;
+	<span class="kw">struct</span> ParabolicPde
+	{
+		Grid&lt;DimT, RealT&gt; grid;
+		RealT diffusion = RealT { <span class="nu">1</span> };	 <span class="cm">// scalar or optional spatially varying field</span>
+		BoundarySet&lt;DimT, RealT&gt; bc = BoundarySet&lt;DimT, RealT&gt;::All(BoundaryCondition&lt;RealT&gt;::Dirichlet());
+	};
+
+	<span class="cm">// 2. Pure Hyperbolic (1st-order): u_t + a . grad(u) = 0  (or Burgers: u_t + div(0.5 u^2) = 0)</span>
+	<span class="kw">enum class</span> AdvectionFluxType { Linear, Burgers };
+
+	<span class="kw">template</span>&lt;std::size_t DimT, <span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>, la::Provider ProviderT = la::defaultProvider&gt;
+	<span class="kw">struct</span> AdvectionPde
+	{
+		Grid&lt;DimT, RealT&gt; grid;
+		std::array&lt;RealT, DimT&gt; velocity {};
+		AdvectionFluxType fluxType = AdvectionFluxType::Linear;
+		BoundarySet&lt;DimT, RealT&gt; bc = BoundarySet&lt;DimT, RealT&gt;::Periodic();
+	};
+
+	<span class="cm">// 3. Pure Hyperbolic (2nd-order Wave): u_tt = c^2 laplacian(u) + f</span>
+	<span class="kw">template</span>&lt;std::size_t DimT, <span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>, la::Provider ProviderT = la::defaultProvider&gt;
+	<span class="kw">struct</span> WavePde
+	{
+		Grid&lt;DimT, RealT&gt; grid;
+		RealT waveSpeed = RealT { <span class="nu">1</span> };
+		BoundarySet&lt;DimT, RealT&gt; bc = BoundarySet&lt;DimT, RealT&gt;::All(BoundaryCondition&lt;RealT&gt;::Dirichlet());
+	};
+
+	<span class="cm">// 4. Advection-Diffusion: u_t + a . grad(u) = div(D grad u) + f</span>
+	<span class="kw">template</span>&lt;std::size_t DimT, <span class="ty">std::floating_point</span> RealT = <span class="kw">double</span>, la::Provider ProviderT = la::defaultProvider&gt;
+	<span class="kw">struct</span> AdvectionDiffusionPde
+	{
+		Grid&lt;DimT, RealT&gt; grid;
+		std::array&lt;RealT, DimT&gt; velocity {};
+		RealT diffusion = RealT { <span class="nu">0.01</span> };
+		BoundarySet&lt;DimT, RealT&gt; bc = BoundarySet&lt;DimT, RealT&gt;::Periodic();
+	};
+}	 <span class="cm">// namespace pde</span></pre>
+        </div>
+      </div>
+
+      <div class="tab-pane" data-pane="solver-iface">
+        <div class="code-wrap">
+          <div class="code-header"><span>PdeSolver/Solvers/Solver.h (Non-Owning View API)</span><button class="copy-btn">Copy</button></div>
+<pre><span class="kw">namespace</span> pde
+{
+	<span class="kw">template</span>&lt;<span class="ty">IsPdeProblem</span> ProblemT, <span class="ty">IsSpaceScheme</span> SpaceSchemeT, <span class="ty">IsTimeScheme</span> TimeSchemeT&gt;
+		<span class="kw">requires</span> CompatibleSchemes&lt;ProblemT, SpaceSchemeT, TimeSchemeT&gt;
+	<span class="kw">class</span> Solver
+	{
+	<span class="kw">public</span>:
+		<span class="kw">using</span> RealType = <span class="kw">typename</span> ProblemT::RealType;
+		<span class="kw">static constexpr</span> la::Provider provider = ProblemT::provider;
+		<span class="kw">static constexpr</span> std::size_t dimensions = ProblemT::dimensions;
+		<span class="kw">using</span> FieldViewType = MutableFieldViewT&lt;dimensions, RealType, provider&gt;;
+		<span class="kw">using</span> ConstFieldViewType = ConstFieldViewT&lt;dimensions, RealType, provider&gt;;
+
+		Solver(<span class="kw">const</span> ProblemT&amp; problem, <span class="kw">const</span> SpaceSchemeT&amp; space, <span class="kw">const</span> TimeSchemeT&amp; time) <span class="kw">noexcept</span>;
+
+		<span class="cm">// Tier-0 zero-copy ping-pong step (single unified path: supports any dt &amp; time-dependent params)</span>
+		<span class="kw">void</span> <span class="fn">Step</span>(FieldViewType uNext, ConstFieldViewType uCurr, <span class="kw">const</span> RealType dt) <span class="kw">noexcept</span>
+			<span class="kw">requires</span> (!IsSecondOrderInTime&lt;ProblemT&gt;);
+
+		<span class="kw">void</span> <span class="fn">Step</span>(FieldViewType uNext, FieldViewType vNext, ConstFieldViewType uCurr, ConstFieldViewType vCurr, <span class="kw">const</span> RealType dt) <span class="kw">noexcept</span>
+			<span class="kw">requires</span> IsSecondOrderInTime&lt;ProblemT&gt;;
+
+		<span class="cm">// In-place convenience overloads (uniform or non-uniform TimeGrid, or explicit dt)</span>
+		<span class="kw">void</span> <span class="fn">Step</span>(MutableFieldFor&lt;ProblemT&gt; <span class="kw">auto</span>&amp;&amp; u, <span class="kw">const</span> RealType dt) <span class="kw">noexcept</span>;
+		<span class="kw">void</span> <span class="fn">Advance</span>(MutableFieldFor&lt;ProblemT&gt; <span class="kw">auto</span>&amp;&amp; u, <span class="kw">const</span> TimeGrid&lt;RealType&gt;&amp; timeGrid) <span class="kw">noexcept</span>;
+		<span class="kw">void</span> <span class="fn">Advance</span>(MutableFieldFor&lt;ProblemT&gt; <span class="kw">auto</span>&amp;&amp; u, <span class="kw">const</span> RealType dt, <span class="kw">const</span> std::size_t nSteps) <span class="kw">noexcept</span>;
+
+		<span class="kw">void</span> <span class="fn">Advance</span>(MutableFieldFor&lt;ProblemT&gt; <span class="kw">auto</span>&amp;&amp; u, MutableFieldFor&lt;ProblemT&gt; <span class="kw">auto</span>&amp;&amp; v, <span class="kw">const</span> TimeGrid&lt;RealType&gt;&amp; timeGrid) <span class="kw">noexcept</span>
+			<span class="kw">requires</span> IsSecondOrderInTime&lt;ProblemT&gt;;
+
+		[[nodiscard]] RealType <span class="fn">Time</span>() <span class="kw">const noexcept</span> { <span class="kw">return</span> _time; }
+		[[nodiscard]] std::size_t <span class="fn">StepCount</span>() <span class="kw">const noexcept</span> { <span class="kw">return</span> _stepCount; }
+		[[nodiscard]] RealType <span class="fn">CflNumber</span>(<span class="kw">const</span> RealType dt) <span class="kw">const noexcept</span>;
+		[[nodiscard]] RealType <span class="fn">DiffusionNumber</span>(<span class="kw">const</span> RealType dt) <span class="kw">const noexcept</span>;
+		[[nodiscard]] RealType <span class="fn">PecletNumber</span>() <span class="kw">const noexcept</span>;
+	};
+}	 <span class="cm">// namespace pde</span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. SOLVER MATRIX -->
+  <section id="solver-matrix">
+    <h2>5. Complete Solver Matrix (Learning + State of the Art)</h2>
+    <div class="filter-bar" id="solverFilter">
+      <button class="pill active" data-filter="all">All PDEs</button>
+      <button class="pill" data-filter="parabolic">Pure Parabolic</button>
+      <button class="pill" data-filter="hyp1">Hyperbolic (1st-order)</button>
+      <button class="pill" data-filter="hyp2">Hyperbolic (2nd-order Wave)</button>
+      <button class="pill" data-filter="ad">Advection-Diffusion</button>
+    </div>
+    <table id="solverTable">
+      <thead>
+        <tr>
+          <th>PDE Class</th>
+          <th>Time Integrator</th>
+          <th>Spatial Discretization</th>
+          <th>Tier</th>
+          <th>Order (Space / Time)</th>
+          <th>Backend / Linear Solver</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr data-cat="parabolic">
+          <td>Parabolic</td>
+          <td><code>ExplicitEuler</code>, <code>Rk4</code></td>
+          <td><code>Central2</code>, <code>Central4</code></td>
+          <td>Learning</td>
+          <td>2–4 / 1–4</td>
+          <td>Matrix-free host SIMD / CUDA</td>
+        </tr>
+        <tr data-cat="parabolic">
+          <td>Parabolic</td>
+          <td><code>ImplicitEuler</code>, <code>CrankNicolson</code> (TR), <code>ImplicitMidpoint</code> (IM)</td>
+          <td><code>Central2</code></td>
+          <td>Classic</td>
+          <td>2 / 1–2</td>
+          <td><code>TridiagonalSolver</code> (1D), <code>CgSolver</code> / <code>Pardiso</code> (2D/3D)</td>
+        </tr>
+        <tr data-cat="parabolic">
+          <td>Parabolic</td>
+          <td><code>CompositeBackwardDifferenceFormulaSecondOrder&lt;TR|IM&gt;</code> (<code>TrBdf2</code>, <code>ImBdf2</code>), <code>CompositeBackwardDifferenceFormulaThirdOrder&lt;TR|IM&gt;</code> (<code>TrTrBdf3</code>, <code>ImImBdf3</code>)</td>
+          <td><code>Central2</code>, <code>Central4</code></td>
+          <td><strong>SOTA</strong> (L-stable)</td>
+          <td>2–4 / 2–3</td>
+          <td><code>TridiagonalSolver</code> (1D), <code>CgSolver</code> / <code>Pardiso</code> (2D/3D) &mdash; single reused LU/factor!</td>
+        </tr>
+        <tr data-cat="parabolic">
+          <td>Parabolic</td>
+          <td><code>PeacemanRachfordAdi</code> (2D), <code>DouglasRachfordAdi</code> (2D/3D)</td>
+          <td><code>Central2</code></td>
+          <td><strong>SOTA</strong> ($O(N)$)</td>
+          <td>2 / 2</td>
+          <td><code>BatchedTridiagonalSolver</code> (CPU SIMD &amp; CUDA!)</td>
+        </tr>
+        <tr data-cat="hyp1">
+          <td>Hyperbolic 1st</td>
+          <td><code>ExplicitEuler</code> (FTCS / Upwind), <code>LaxFriedrichs</code>, <code>LaxWendroff</code>, <code>MacCormack</code></td>
+          <td><code>Central2</code>, <code>Upwind1</code>, coupled</td>
+          <td>Learning</td>
+          <td>1–2 / 1–2</td>
+          <td>Matrix-free host SIMD / CUDA</td>
+        </tr>
+        <tr data-cat="hyp1">
+          <td>Hyperbolic 1st</td>
+          <td><code>SspRk2</code>, <code>SspRk3</code> (Shu-Osher)</td>
+          <td><code>MusclTvd</code> (Minmod / VanLeer / Superbee / MC)</td>
+          <td><strong>SOTA</strong> (TVD)</td>
+          <td>2 / 2–3</td>
+          <td>Matrix-free host SIMD / CUDA</td>
+        </tr>
+        <tr data-cat="hyp1">
+          <td>Hyperbolic 1st</td>
+          <td><code>SspRk3</code>, <code>Rk4</code></td>
+          <td><code>Weno3</code>, <code>Weno5</code>, <code>Weno9</code> (<strong>JS</strong> &amp; <strong>Z</strong>)</td>
+          <td><strong>SOTA</strong> (High-Order)</td>
+          <td>3, 5, 9 / 3–4</td>
+          <td>Matrix-free dimension-by-dimension SIMD / CUDA</td>
+        </tr>
+        <tr data-cat="hyp2">
+          <td>Hyperbolic 2nd (Wave)</td>
+          <td><code>ExplicitEulerWave</code>, <code>ImplicitEulerWave</code></td>
+          <td><code>Central2</code></td>
+          <td>Learning (instability)</td>
+          <td>2 / 1</td>
+          <td>Matrix-free / <code>CgSolver</code></td>
+        </tr>
+        <tr data-cat="hyp2">
+          <td>Hyperbolic 2nd (Wave)</td>
+          <td><code>VelocityVerlet</code> (St&ouml;rmer-Verlet / Leapfrog)</td>
+          <td><code>Central2</code>, <code>Central4</code></td>
+          <td><strong>SOTA</strong> (Symplectic)</td>
+          <td>2–4 / 2</td>
+          <td>Matrix-free host SIMD / CUDA (energy-conserving)</td>
+        </tr>
+        <tr data-cat="hyp2">
+          <td>Hyperbolic 2nd (Wave)</td>
+          <td><code>NewmarkBeta</code> ($\beta = \frac{1}{4}, \gamma = \frac{1}{2}$)</td>
+          <td><code>Central2</code></td>
+          <td><strong>SOTA</strong> (Implicit)</td>
+          <td>2 / 2</td>
+          <td><code>TridiagonalSolver</code> (1D), <code>CgSolver</code> / <code>Pardiso</code> (2D/3D)</td>
+        </tr>
+        <tr data-cat="ad">
+          <td>Advection-Diffusion</td>
+          <td><code>ExplicitEuler</code>, <code>CrankNicolson</code>, <code>ImplicitMidpoint</code>, <code>TrBdf2</code>, <code>ImBdf2</code>, <code>TrTrBdf3</code>, <code>ImImBdf3</code>, <code>Bdf2</code></td>
+          <td><code>Central2</code>, <code>Upwind1</code></td>
+          <td>Classic / SOTA</td>
+          <td>1–2 / 1–3</td>
+          <td><code>TridiagonalSolver</code> (1D), <code>BiCgStabSolver</code> / <code>Pardiso</code> (2D/3D)</td>
+        </tr>
+        <tr data-cat="ad">
+          <td>Advection-Diffusion</td>
+          <td><code>HundsdorferVerwerAdi</code> (2D/3D)</td>
+          <td><code>Central2</code>, <code>Upwind1</code></td>
+          <td><strong>SOTA</strong> ($O(N)$)</td>
+          <td>2 / 2</td>
+          <td><code>BatchedTridiagonalSolver</code> (CPU SIMD &amp; CUDA!)</td>
+        </tr>
+        <tr data-cat="ad">
+          <td>Advection-Diffusion</td>
+          <td><code>ImexSbdf2</code>, <code>ImexArk2</code></td>
+          <td>Explicit <code>MusclTvd</code> / <code>Weno5Z</code> adv. + Implicit <code>Central2</code> diff.</td>
+          <td><strong>SOTA</strong> (Stiff)</td>
+          <td>2–5 / 2</td>
+          <td>Matrix-free WENO/TVD + <code>Tridiagonal</code>/<code>ADI</code>/<code>CgSolver</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- 6. WENO -->
+  <section id="weno">
+    <h2>6. WENO3, WENO5 &amp; WENO9 (Jiang-Shu &amp; Z-Weighting)</h2>
+    <p>
+      For a hyperbolic flux derivative $\partial_x f(u)$ in conservative form, finite-difference WENO splits the flux via
+      global/local Lax-Friedrichs splitting $f^{\pm}(u) = \frac{1}{2}(f(u) \pm \alpha u)$ with $\alpha = \max |f'(u)|$,
+      reconstructs interface fluxes $\hat{f}^{\pm}_{i+1/2}$ from $r$ overlapping candidate substencils, and takes
+      $(\partial_x f)_i = (\hat{f}_{i+1/2} - \hat{f}_{i-1/2}) / \Delta x$.
+    </p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h4>Jiang-Shu (WENO-JS) vs. Borges et al. (WENO-Z)</h4>
+        <div class="formula">
+// WENO-JS (Jiang &amp; Shu, 1996)
+alpha_k = d_k / (eps + beta_k)^p
+
+// WENO-Z (Borges, Carmona, Costa &amp; Don, 2008)
+alpha_k = d_k * (1 + (tau / (eps + beta_k))^p)
+omega_k = alpha_k / sum_j(alpha_j)
+        </div>
+        <p>
+          <strong>Why WENO-Z matters:</strong> At smooth extrema ($u' = 0$), WENO5-JS degrades from 5th to 3rd order.
+          With $\tau_5 = |\beta_0 - \beta_2| = O(\Delta x^5)$ in smooth regions, WENO5-Z restores full 5th-order accuracy
+          at critical points and yields sharper discontinuities with virtually zero extra FLOPs.
+        </p>
+      </div>
+      <div class="card">
+        <h4>Unified Order Parameters (3, 5, 9)</h4>
+        <table>
+          <thead><tr><th>Order</th><th>Substencils $r$</th><th>Ghost Cells</th><th>Global Indicator $\tau$</th></tr></thead>
+          <tbody>
+            <tr><td><strong>WENO3</strong></td><td>2 (2-pt)</td><td>2 / side</td><td>$\tau_3 = |\beta_0 - \beta_1|$</td></tr>
+            <tr><td><strong>WENO5</strong></td><td>3 (3-pt)</td><td>3 / side</td><td>$\tau_5 = |\beta_0 - \beta_2|$</td></tr>
+            <tr><td><strong>WENO9</strong></td><td>5 (5-pt)</td><td>5 / side</td><td>$\tau_9 = |\beta_0 - \beta_4|$ (or Castro-Costa-Don $\tau_9$)</td></tr>
+          </tbody>
+        </table>
+        <p>
+          In <strong>2D and 3D</strong>, WENO flux reconstruction runs <strong>dimension-by-dimension</strong> along $x$, $y$, and $z$
+          pencils, keeping memory access coalesced on both CPU (SIMD across adjacent pencils) and CUDA.
+        </p>
+      </div>
+    </div>
+
+    <div class="code-wrap">
+      <div class="code-header"><span>PdeSolver/Space/AdvectionSchemes.h (constexpr WENO API — float &amp; double)</span><button class="copy-btn">Copy</button></div>
+<pre><span class="kw">namespace</span> pde
+{
+	<span class="kw">enum class</span> WenoWeighting
+	{
+		JiangShu,
+		Z
+	};
+
+	<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT, WenoWeighting WeightingT&gt;
+	[[nodiscard]] <span class="kw">consteval</span> RealT <span class="fn">DefaultWenoEpsilon</span>() <span class="kw">noexcept</span>
+	{
+		<span class="kw">if constexpr</span> (WeightingT == WenoWeighting::Z)
+		{
+			<span class="cm">// Avoid underflow to 0.0f in float while keeping 1e-40 in double</span>
+			<span class="kw">if constexpr</span> (std::is_same_v&lt;RealT, <span class="kw">float</span>&gt;)
+				<span class="kw">return</span> <span class="nu">1e-12f</span>;
+			<span class="kw">else</span>
+				<span class="kw">return</span> RealT { <span class="nu">1e-40</span> };
+		}
+		<span class="kw">else</span>
+			<span class="kw">return</span> RealT { <span class="nu">1e-6</span> };
+	}
+
+	<span class="kw">template</span>&lt;std::size_t OrderT, WenoWeighting WeightingT = WenoWeighting::Z&gt;
+		<span class="kw">requires</span> (OrderT == <span class="nu">3</span> || OrderT == <span class="nu">5</span> || OrderT == <span class="nu">9</span>)
+	<span class="kw">struct</span> WenoScheme
+	{
+		<span class="kw">static constexpr</span> std::size_t order = OrderT;
+		<span class="kw">static constexpr</span> std::size_t ghostCells = (OrderT + <span class="nu">1</span>) / <span class="nu">2</span>;	 <span class="cm">// 2, 3, or 5</span>
+		<span class="kw">static constexpr</span> WenoWeighting weighting = WeightingT;
+
+		<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT&gt;
+		[[nodiscard]] <span class="kw">static consteval</span> RealT <span class="fn">Epsilon</span>() <span class="kw">noexcept</span>
+		{
+			<span class="kw">return</span> DefaultWenoEpsilon&lt;RealT, WeightingT&gt;();
+		}
+	};
+
+	<span class="kw">using</span> Weno3Js = WenoScheme&lt;<span class="nu">3</span>, WenoWeighting::JiangShu&gt;;
+	<span class="kw">using</span> Weno3Z  = WenoScheme&lt;<span class="nu">3</span>, WenoWeighting::Z&gt;;
+	<span class="kw">using</span> Weno5Js = WenoScheme&lt;<span class="nu">5</span>, WenoWeighting::JiangShu&gt;;
+	<span class="kw">using</span> Weno5Z  = WenoScheme&lt;<span class="nu">5</span>, WenoWeighting::Z&gt;;
+	<span class="kw">using</span> Weno9Js = WenoScheme&lt;<span class="nu">9</span>, WenoWeighting::JiangShu&gt;;
+	<span class="kw">using</span> Weno9Z  = WenoScheme&lt;<span class="nu">9</span>, WenoWeighting::Z&gt;;
+}	 <span class="cm">// namespace pde</span></pre>
+    </div>
+  </section>
+
+  <!-- 7. COMPOSITE BDF, ADI, IMEX & WAVE -->
+  <section id="adi-imex">
+    <h2>7. Composite BDF (TR/IM-BDF2 &amp; TR-TR/IM-IM-BDF3), ADI, IMEX &amp; Wave</h2>
+    <div class="code-wrap">
+      <div class="code-header"><span>PdeSolver/Time/ImplicitIntegrators.h (Templated Composite BDF2 &amp; BDF3)</span><button class="copy-btn">Copy</button></div>
+<pre><span class="kw">namespace</span> pde
+{
+	<span class="cm">// Stateless time-integrator tags: dt comes from TimeGrid&lt;RealT&gt; or Step(..., dt)</span>
+	<span class="kw">struct</span> TrapezoidalRule {};	 <span class="cm">// alias: CrankNicolson</span>
+	<span class="kw">struct</span> ImplicitMidpoint {};
+
+	<span class="cm">// 2-stage L-stable 2nd-order: Stage 1 (TR or IM, gamma = 2 - sqrt(2)), Stage 2 (BDF2)</span>
+	<span class="kw">template</span>&lt;<span class="kw">typename</span> StageSolverT&gt;
+	<span class="kw">struct</span> CompositeBackwardDifferenceFormulaSecondOrder
+	{
+		<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT&gt;
+		<span class="kw">static constexpr</span> RealT gamma = RealT { <span class="nu">2</span> } - std::numbers::sqrt2_v&lt;RealT&gt;;
+	};
+
+	<span class="cm">// 3-stage L-stable 3rd-order: two TR or IM substeps + BDF3 closing stage (single reused factor!)</span>
+	<span class="kw">template</span>&lt;<span class="kw">typename</span> StageSolverT&gt;
+	<span class="kw">struct</span> CompositeBackwardDifferenceFormulaThirdOrder {};
+
+	<span class="kw">using</span> CrankNicolson = TrapezoidalRule;
+	<span class="kw">using</span> TrBdf2   = CompositeBackwardDifferenceFormulaSecondOrder&lt;TrapezoidalRule&gt;;
+	<span class="kw">using</span> ImBdf2   = CompositeBackwardDifferenceFormulaSecondOrder&lt;ImplicitMidpoint&gt;;
+	<span class="kw">using</span> TrTrBdf3 = CompositeBackwardDifferenceFormulaThirdOrder&lt;TrapezoidalRule&gt;;
+	<span class="kw">using</span> ImImBdf3 = CompositeBackwardDifferenceFormulaThirdOrder&lt;ImplicitMidpoint&gt;;
+}	 <span class="cm">// namespace pde</span></pre>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h4>2D &amp; 3D ADI Splitting</h4>
+        <p>
+          Splits $L = L_x + L_y$ (2D) or $L_x + L_y + L_z$ (3D) into 1D tridiagonal solves per direction.
+          Each sweep solves $N_y$ (or $N_y N_z$) independent tridiagonal systems in one call to
+          <code>la::BatchedTridiagonalSolver</code> &mdash; <strong>$O(N)$ per step</strong> and unconditionally stable,
+          on both CPU SIMD and CUDA.
+        </p>
+      </div>
+      <div class="card">
+        <h4>IMEX for Advection-Diffusion</h4>
+        <p>
+          When diffusion is stiff ($\Delta t_{\text{exp}} \sim \Delta x^2 / D$) while advection needs non-oscillatory
+          high-order accuracy (<code>Weno5Z</code> / <code>MusclTvd</code>), IMEX treats advection <strong>explicitly</strong>
+          (matrix-free) and diffusion <strong>implicitly</strong> (1D <code>TridiagonalSolver</code> or 2D/3D ADI / <code>CgSolver</code>).
+        </p>
+      </div>
+      <div class="card">
+        <h4>Symplectic Wave Integrator</h4>
+        <p>
+          <code>VelocityVerlet</code> updates $(u, v)$ as:
+          $v^{n+1/2} = v^n + \frac{\Delta t}{2} c^2 \nabla^2 u^n$,
+          $u^{n+1} = u^n + \Delta t \, v^{n+1/2}$,
+          $v^{n+1} = v^{n+1/2} + \frac{\Delta t}{2} c^2 \nabla^2 u^{n+1}$.
+          Conserves discrete energy indefinitely (unlike Euler, which blows up or damps out).
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. KERNELS -->
+  <section id="kernels">
+    <h2>8. Inlined Kernels (Matching <code>LinearAlgebra</code> Conventions)</h2>
+    <p>
+      All kernels live in <code>PdeSolver/Kernels/Host/</code> (<code>pde::host::kernel</code>, using <code>&lt;Simd.h&gt;</code>)
+      and <code>PdeSolver/Kernels/Device/</code> (<code>pde::device::kernel</code>, with <code>extern template</code> for
+      <code>float</code>/<code>double</code> and CPU-only stubs when <code>PDE_USE_CUDA=OFF</code>).
+      Pointer parameters always follow <code>RealT* const __restrict</code> / <code>const RealT* const __restrict</code>,
+      output-first, <code>const std::size_t</code> sizes, <code>noexcept</code>, and zero <code>#pragma region</code>.
+    </p>
+
+    <div class="grid-2">
+      <div class="code-wrap">
+        <div class="code-header"><span>PdeSolver/Kernels/Host/Weno5.h (all compile-time flags as template params)</span></div>
+<pre><span class="pp">#pragma once</span>
+
+<span class="pp">#include</span> <span class="st">&lt;Simd.h&gt;</span>
+<span class="pp">#include</span> <span class="st">&lt;concepts&gt;</span>
+<span class="pp">#include</span> <span class="st">&lt;cstddef&gt;</span>
+
+<span class="kw">namespace</span> pde::host::kernel
+{
+	<span class="kw">template</span>&lt;<span class="ty">std::floating_point</span> RealT, WenoWeighting WeightingT = WenoWeighting::Z&gt;
+	<span class="kw">void</span> <span class="fn">Weno5FluxDerivative1D</span>(RealT* <span class="kw">const</span> __restrict rhs,
+	                           <span class="kw">const</span> RealT* <span class="kw">const</span> __restrict uPadded,
+	                           <span class="kw">const</span> std::size_t n,
+	                           <span class="kw">const</span> RealT velocity,
+	                           <span class="kw">const</span> RealT invDx) <span class="kw">noexcept</span>
+	{
+		<span class="kw">constexpr</span> std::size_t ghost = <span class="nu">3</span>;
+		<span class="kw">constexpr</span> RealT eps = DefaultWenoEpsilon&lt;RealT, WeightingT&gt;();
+		<span class="kw">constexpr</span> std::size_t lanes = simd::LaneCount&lt;RealT&gt;();
+		<span class="cm">// Zero runtime branches: WeightingT &amp; eps are compile-time constants.</span>
+		<span class="cm">// Vectorized interior loop over lanes with &lt;Simd.h&gt;, scalar tail.</span>
+	}
+}	 <span class="cm">// namespace pde::host::kernel</span></pre>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-header"><span>PdeSolver/Kernels/Device/Weno5.h (constexpr template params, float &amp; double)</span></div>
+<pre><span class="pp">#pragma once</span>
+
+<span class="pp">#include</span> <span class="st">&lt;cstddef&gt;</span>
+
+<span class="pp">#ifdef PDE_USE_CUDA</span>
+<span class="kw">namespace</span> pde::device::kernel
+{
+	<span class="kw">template</span>&lt;<span class="kw">typename</span> RealT, WenoWeighting WeightingT = WenoWeighting::Z&gt;
+	[[nodiscard]] <span class="kw">bool</span> <span class="fn">Weno5FluxDerivative1D</span>(RealT* <span class="kw">const</span> __restrict rhs,
+	                                         <span class="kw">const</span> RealT* <span class="kw">const</span> __restrict uPadded,
+	                                         <span class="kw">const</span> std::size_t n,
+	                                         <span class="kw">const</span> RealT velocity,
+	                                         <span class="kw">const</span> RealT invDx) <span class="kw">noexcept</span>;
+
+	<span class="kw">extern template</span> <span class="kw">bool</span> <span class="fn">Weno5FluxDerivative1D</span>&lt;<span class="kw">float</span>, WenoWeighting::JiangShu&gt;(<span class="kw">float</span>* <span class="kw">const</span> __restrict, <span class="kw">const</span> <span class="kw">float</span>* <span class="kw">const</span> __restrict, <span class="kw">const</span> std::size_t, <span class="kw">const</span> <span class="kw">float</span>, <span class="kw">const</span> <span class="kw">float</span>) <span class="kw">noexcept</span>;
+	<span class="kw">extern template</span> <span class="kw">bool</span> <span class="fn">Weno5FluxDerivative1D</span>&lt;<span class="kw">float</span>, WenoWeighting::Z&gt;(<span class="kw">float</span>* <span class="kw">const</span> __restrict, <span class="kw">const</span> <span class="kw">float</span>* <span class="kw">const</span> __restrict, <span class="kw">const</span> std::size_t, <span class="kw">const</span> <span class="kw">float</span>, <span class="kw">const</span> <span class="kw">float</span>) <span class="kw">noexcept</span>;
+	<span class="kw">extern template</span> <span class="kw">bool</span> <span class="fn">Weno5FluxDerivative1D</span>&lt;<span class="kw">double</span>, WenoWeighting::JiangShu&gt;(<span class="kw">double</span>* <span class="kw">const</span> __restrict, <span class="kw">const</span> <span class="kw">double</span>* <span class="kw">const</span> __restrict, <span class="kw">const</span> std::size_t, <span class="kw">const</span> <span class="kw">double</span>, <span class="kw">const</span> <span class="kw">double</span>) <span class="kw">noexcept</span>;
+	<span class="kw">extern template</span> <span class="kw">bool</span> <span class="fn">Weno5FluxDerivative1D</span>&lt;<span class="kw">double</span>, WenoWeighting::Z&gt;(<span class="kw">double</span>* <span class="kw">const</span> __restrict, <span class="kw">const</span> <span class="kw">double</span>* <span class="kw">const</span> __restrict, <span class="kw">const</span> std::size_t, <span class="kw">const</span> <span class="kw">double</span>, <span class="kw">const</span> <span class="kw">double</span>) <span class="kw">noexcept</span>;
+}	 <span class="cm">// namespace pde::device::kernel</span>
+<span class="pp">#endif</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9. USAGE EXAMPLES -->
+  <section id="examples">
+    <h2>9. End-to-End Usage Examples (1D, 2D &amp; 3D)</h2>
+
+    <div class="tabs" data-tabs="examples">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="ex-hyp1d">1D WENO5-Z + SSP-RK3</button>
+        <button class="tab-btn" data-tab="ex-ad2d">2D Advection-Diffusion ADI</button>
+        <button class="tab-btn" data-tab="ex-wave2d">2D Wave (Velocity-Verlet)</button>
+        <button class="tab-btn" data-tab="ex-heat3d">3D Parabolic ADI + ImVis VolShow</button>
+      </div>
+
+      <div class="tab-pane active" data-pane="ex-hyp1d">
+        <div class="code-wrap">
+          <div class="code-header"><span>1D Pure Hyperbolic: Linear Advection &amp; WENO5-Z vs WENO9-Z</span><button class="copy-btn">Copy</button></div>
+<pre><span class="pp">#include</span> <span class="st">&lt;PdeSolver/PdeSolver.h&gt;</span>
+<span class="pp">#include</span> <span class="st">&lt;cmath&gt;</span>
+
+<span class="kw">int</span> <span class="fn">main</span>()
+{
+	<span class="kw">using</span> Real = <span class="kw">double</span>;
+	<span class="kw">constexpr auto</span> provider = la::defaultProvider;
+
+	<span class="kw">const auto</span> grid = pde::Grid1D&lt;Real&gt;::Uniform({ { { -<span class="nu">4.0</span>, <span class="nu">4.0</span>, <span class="nu">256</span> } } });
+	<span class="kw">const auto</span> u0 = pde::MakeField&lt;provider&gt;(grid, [](<span class="kw">const</span> Real x) { <span class="kw">return</span> std::exp(-<span class="nu">0.5</span> * x * x); });
+
+	pde::AdvectionPde&lt;<span class="nu">1</span>, Real, provider&gt; problem {
+		.grid = grid,
+		.velocity = { <span class="nu">1.5</span> },
+		.fluxType = pde::AdvectionFluxType::Linear,
+		.bc = pde::BoundarySet&lt;<span class="nu">1</span>, Real&gt;::Periodic()
+	};
+
+	<span class="kw">const auto</span> timeGrid = pde::TimeGrid&lt;Real&gt;::Uniform(<span class="nu">0.0</span>, <span class="nu">2.0</span>, <span class="nu">400</span>);
+
+	pde::Solver solver5(problem, pde::Weno5Z {}, pde::SspRk3 {});
+	pde::Solver solver9(problem, pde::Weno9Z {}, pde::SspRk3 {});
+
+	<span class="kw">auto</span> u5 = u0;	 <span class="cm">// caller owns the state vector</span>
+	<span class="kw">auto</span> u9 = u0;
+
+	solver5.Advance(u5, timeGrid);
+	solver9.Advance(u9, timeGrid);
+
+	<span class="kw">const auto</span> err5 = pde::L2Error(u5, u0, grid);
+	<span class="kw">const auto</span> err9 = pde::L2Error(u9, u0, grid);
+}</pre>
+        </div>
+      </div>
+
+      <div class="tab-pane" data-pane="ex-ad2d">
+        <div class="code-wrap">
+          <div class="code-header"><span>2D Advection-Diffusion with Hundsdorfer-Verwer ADI (O(N) via BatchedTridiagonalSolver)</span><button class="copy-btn">Copy</button></div>
+<pre><span class="kw">using</span> Real = <span class="kw">double</span>;
+<span class="kw">constexpr auto</span> provider = la::defaultProvider;	 <span class="cm">// works identically on Mkl/OpenBlas AND cuBlas</span>
+
+<span class="kw">const auto</span> grid = pde::Grid2D&lt;Real&gt;::Uniform({ { { -<span class="nu">4.0</span>, <span class="nu">4.0</span>, <span class="nu">256</span> }, { -<span class="nu">4.0</span>, <span class="nu">4.0</span>, <span class="nu">256</span> } } });
+<span class="kw">const auto</span> u0 = pde::MakeField&lt;provider&gt;(grid, [](<span class="kw">const</span> Real x, <span class="kw">const</span> Real y)
+{
+	<span class="kw">return</span> std::exp(-<span class="nu">0.25</span> * (x * x + y * y));
+});
+
+pde::AdvectionDiffusionPde&lt;<span class="nu">2</span>, Real, provider&gt; problem {
+	.grid = grid,
+	.velocity = { <span class="nu">0.5</span>, <span class="nu">0.25</span> },
+	.diffusion = <span class="nu">0.05</span>,
+	.bc = pde::BoundarySet&lt;<span class="nu">2</span>, Real&gt;::All(pde::BoundaryCondition&lt;Real&gt;::Neumann(<span class="nu">0.0</span>))
+};
+
+pde::Solver solver(problem, pde::Central2 {}, pde::HundsdorferVerwerAdi {});
+<span class="kw">auto</span> u = u0;	 <span class="cm">// caller owns la::ColumnWiseMatrix&lt;Real, provider&gt;</span>
+<span class="kw">const auto</span> timeGrid = pde::TimeGrid&lt;Real&gt;::UniformDt(<span class="nu">0.0</span>, <span class="nu">1e-2</span>, <span class="nu">200</span>);
+solver.Advance(u, timeGrid);</pre>
+        </div>
+      </div>
+
+      <div class="tab-pane" data-pane="ex-wave2d">
+        <div class="code-wrap">
+          <div class="code-header"><span>2D Wave Equation with 4th-Order Space + Symplectic Velocity-Verlet</span><button class="copy-btn">Copy</button></div>
+<pre><span class="kw">using</span> Real = <span class="kw">double</span>;
+<span class="kw">constexpr auto</span> provider = la::defaultProvider;
+
+<span class="kw">const auto</span> grid = pde::Grid2D&lt;Real&gt;::Uniform({ { { -<span class="nu">5.0</span>, <span class="nu">5.0</span>, <span class="nu">256</span> }, { -<span class="nu">5.0</span>, <span class="nu">5.0</span>, <span class="nu">256</span> } } });
+<span class="kw">const auto</span> u0 = pde::MakeField&lt;provider&gt;(grid, [](<span class="kw">const</span> Real x, <span class="kw">const</span> Real y)
+{
+	<span class="kw">return</span> std::exp(-<span class="nu">2.0</span> * (x * x + y * y));
+});
+<span class="kw">const auto</span> v0 = pde::MakeZeroField&lt;provider&gt;(grid);
+
+pde::WavePde&lt;<span class="nu">2</span>, Real, provider&gt; wave {
+	.grid = grid,
+	.waveSpeed = <span class="nu">1.0</span>,
+	.bc = pde::BoundarySet&lt;<span class="nu">2</span>, Real&gt;::All(pde::BoundaryCondition&lt;Real&gt;::Dirichlet(<span class="nu">0.0</span>))
+};
+
+pde::Solver solver(wave, pde::Central4 {}, pde::VelocityVerlet {});
+<span class="kw">auto</span> u = u0;
+<span class="kw">auto</span> v = v0;
+<span class="kw">const auto</span> timeGrid = pde::TimeGrid&lt;Real&gt;::Uniform(<span class="nu">0.0</span>, <span class="nu">4.0</span>, <span class="nu">800</span>);
+solver.Advance(u, v, timeGrid);</pre>
+        </div>
+      </div>
+
+      <div class="tab-pane" data-pane="ex-heat3d">
+        <div class="code-wrap">
+          <div class="code-header"><span>3D Parabolic ADI + True Tier-0 Zero-Copy ImVis::PingPongGlCudaVolume</span><button class="copy-btn">Copy</button></div>
+<pre><span class="pp">#include</span> <span class="st">&lt;ImVis/ImVis.h&gt;</span>
+<span class="pp">#include</span> <span class="st">&lt;PdeSolver/PdeSolver.h&gt;</span>
+
+<span class="kw">int</span> <span class="fn">main</span>()
+{
+	<span class="kw">using</span> Real = <span class="kw">float</span>;
+	<span class="kw">constexpr auto</span> provider = la::Provider::cuBlas;
+
+	<span class="kw">const auto</span> grid = pde::Grid3D&lt;Real&gt;::Uniform({ {
+		{ -<span class="nu">2.0f</span>, <span class="nu">2.0f</span>, <span class="nu">64</span> }, { -<span class="nu">2.0f</span>, <span class="nu">2.0f</span>, <span class="nu">64</span> }, { -<span class="nu">2.0f</span>, <span class="nu">2.0f</span>, <span class="nu">64</span> }
+	} });
+
+	pde::ParabolicPde&lt;<span class="nu">3</span>, Real, provider&gt; heat {
+		.grid = grid,
+		.diffusion = <span class="nu">0.2f</span>,
+		.bc = pde::BoundarySet&lt;<span class="nu">3</span>, Real&gt;::All(pde::BoundaryCondition&lt;Real&gt;::Dirichlet(<span class="nu">0.0f</span>))
+	};
+
+	pde::Solver solver(heat, pde::Central2 {}, pde::DouglasRachfordAdi {});
+	<span class="kw">constexpr</span> Real dt = <span class="nu">1e-2f</span>;
+
+	ImVis::App app({ .title = <span class="st">"3D Heat ADI (Zero-Copy)"</span>, .width = <span class="nu">1440</span>, .height = <span class="nu">900</span> });
+	ImVis::Camera3D cam = ImVis::Camera3D::MatlabDefault();
+
+	<span class="cm">// OpenGL SSBO-backed ping-pong volume: solver does NOT own it!</span>
+	ImVis::PingPongGlCudaVolume&lt;Real&gt; field(<span class="nu">64</span>, <span class="nu">64</span>, <span class="nu">64</span>);
+	pde::FillField(field.Current().MapCuda().View(), grid, [](<span class="kw">const</span> Real x, <span class="kw">const</span> Real y, <span class="kw">const</span> Real z)
+	{
+		<span class="kw">return</span> std::exp(-<span class="nu">2.0f</span> * (x * x + y * y + z * z));
+	});
+
+	app.Run([&amp;](<span class="kw">const</span> ImVis::FrameContext&amp;)
+	{
+		{
+			<span class="kw">auto</span> uCurr = field.Current().MapCuda();
+			<span class="kw">auto</span> uNext = field.Next().MapCuda();
+			solver.Step(uNext.View(), uCurr.View(), dt);	 <span class="cm">// 0 H2D, 0 D2H, 0 D2D!</span>
+		}
+		field.Swap();
+
+		ImVis::Window(<span class="st">"3D Diffusion"</span>, [&amp;]()
+		{
+			ImVis::Plot3D(<span class="st">"Volume"</span>, cam, { .colormap = ImVis::Colormap::Inferno }, [&amp;](ImVis::Axes3D&amp; ax)
+			{
+				ax.VolShow(field.Current(), { .domainX = { -<span class="nu">2.0</span>, <span class="nu">2.0</span> }, .domainY = { -<span class="nu">2.0</span>, <span class="nu">2.0</span> }, .domainZ = { -<span class="nu">2.0</span>, <span class="nu">2.0</span> } });
+			});
+		});
+	});
+}</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10. IMVIS STUDIO -->
+  <section id="imvis">
+    <h2>10. Interactive <code>PdeViewer</code> Studio (Replacing <code>forge</code>)</h2>
+    <div class="grid-3">
+      <div class="card">
+        <h4>1D View</h4>
+        <p>
+          <code>ImVis::Plot2D</code> with live $u(x,t)$, optional exact analytical overlay, side-by-side scheme comparison
+          (e.g., Upwind vs. Lax-Wendroff vs. WENO5-Z vs. WENO9-Z), and a secondary $L_2$/Energy time-series plot.
+        </p>
+      </div>
+      <div class="card">
+        <h4>2D &amp; 3D Views</h4>
+        <p>
+          2D toggles between <code>Imagesc</code>/<code>Contour</code> and <code>SurfC</code> (native <code>fp64</code> GPU shaders);
+          3D toggles between <code>Slice3D</code>, <code>Isosurface</code>, and ray-marched <code>VolShow</code>.
+          Plus <code>ImVis::Spy(A)</code> to inspect assembled sparse operators.
+        </p>
+      </div>
+      <div class="card">
+        <h4>Zero-Copy &amp; Export</h4>
+        <p>
+          Reads directly from <code>la::</code> GPU buffers (Tier-1 async D2D) or <code>PingPongGlCudaMatrix</code> (Tier-0 zero-copy).
+          One-click <code>SaveFig</code> (PNG) and <code>SvgPlot2D</code> (vector SVG) for publication figures.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 11. ROADMAP -->
+  <section id="roadmap">
+    <h2>11. Phased Implementation Roadmap</h2>
+    <table>
+      <thead>
+        <tr><th>Phase</th><th>Scope</th><th>Verification</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Phase 1</strong></td>
+          <td>Update <code>CmakeUtilities</code>, remove <code>forge</code>/<code>CudaLight</code>/<code>PdeFiniteDifferenceKernels</code>, wire <code>LinearAlgebra</code> + <code>Simd</code> + <code>imvis</code>, add <code>Core/</code> (Grid1D/2D/3D, BCs, Concepts, Diagnostics).</td>
+          <td>Clean build &amp; test on <code>gcc-release</code>, <code>clang-release</code>, <code>gcc-asan</code>, <code>clang-tidy-clang</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 2</strong></td>
+          <td>Upstream CPU <code>BatchedTridiagonalSolver</code> (+ periodic Sherman-Morrison) in <code>LinearAlgebra</code> and any needed SIMD helpers in <code>Simd</code>.</td>
+          <td><code>LinearAlgebra</code> &amp; <code>Simd</code> unit + benchmark tests pass on CPU &amp; CUDA.</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 3</strong></td>
+          <td>1D, 2D &amp; 3D Host Kernels (<code>pde::host::kernel</code> + <code>&lt;Simd.h&gt;</code>): Diffusion (Central2/4), Advection (Upwind, Central, Lax-Wendroff, MacCormack, MUSCL-TVD, WENO3/5/9 JS &amp; Z), and Sparse/ADI assembly.</td>
+          <td>MMS convergence-order tests (verify 2nd, 3rd, 4th, 5th, 9th order!), energy conservation for Wave, shock monotonicity for Burgers.</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 4</strong></td>
+          <td>Time integrators: Explicit RK / SSP-RK2/3, Velocity-Verlet, Newmark-$\beta$, Implicit Euler, Crank-Nicolson, TR-BDF2, BDF2, Peaceman-Rachford / Douglas-Rachford / Hundsdorfer-Verwer ADI, IMEX.</td>
+          <td>Analytical solutions (Gaussian diffusion, traveling wave, Advection-Diffusion, 3D eigenmodes) + stability checks.</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 5</strong></td>
+          <td>Inlined CUDA kernels (<code>pde::device::kernel</code>) for all 1D/2D/3D stencils, WENO3/5/9, and ADI sweeps.</td>
+          <td>CPU vs. GPU bit/tolerance parity tests on <code>gcc-cuda-release</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 6</strong></td>
+          <td>Interactive <code>PdeViewer</code> app with <code>ImVis</code> (1D/2D/3D live visualization, scheme switcher, <code>Spy</code>, PNG/SVG export) + headless <code>PdeCli</code>.</td>
+          <td>Interactive visual verification across 1D, 2D, and 3D presets.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+  // Tab switching
+  document.querySelectorAll('.tabs').forEach(group => {
+    const buttons = group.querySelectorAll('.tab-btn');
+    const panes = group.querySelectorAll('.tab-pane');
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        buttons.forEach(b => b.classList.toggle('active', b === btn));
+        panes.forEach(p => p.classList.toggle('active', p.dataset.pane === target));
+      });
+    });
+  });
+
+  // Solver matrix filter
+  const pills = document.querySelectorAll('#solverFilter .pill');
+  const rows = document.querySelectorAll('#solverTable tbody tr');
+  pills.forEach(pill => {
+    pill.addEventListener('click', () => {
+      const f = pill.dataset.filter;
+      pills.forEach(p => p.classList.toggle('active', p === pill));
+      rows.forEach(r => {
+        r.style.display = (f === 'all' || r.dataset.cat === f) ? '' : 'none';
+      });
+    });
+  });
+
+  // Copy buttons
+  document.querySelectorAll('.copy-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pre = btn.closest('.code-wrap').querySelector('pre');
+      navigator.clipboard.writeText(pre.innerText).then(() => {
+        const old = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = old; }, 1200);
+      });
+    });
+  });
+
+  // Active sidebar link on scroll
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('.sidebar a');
+  window.addEventListener('scroll', () => {
+    let current = sections[0]?.id;
+    sections.forEach(s => {
+      if (window.scrollY >= s.offsetTop - 90) current = s.id;
+    });
+    navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + current));
+  }, { passive: true });
+</script>
+</body>
+</html>

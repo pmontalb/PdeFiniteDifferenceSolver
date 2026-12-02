@@ -90,6 +90,26 @@ namespace pde::host::kernel
 		}
 	}
 
+	// Applies 1D diffusion (coeff * d^2u/dx^2) on a 1D vector.
+	template<std::floating_point RealT, std::size_t OrderT = 2, bool AccumulateT = false>
+		requires (OrderT == 2 || OrderT == 4)
+	inline void ApplyDiffusion1D(RealT* const __restrict rhs, const RealT* const __restrict u, const Grid1D<RealT>& grid, const RealT coeff,
+								 const BoundarySet1D<RealT>& bc, std::vector<RealT>& lineBuf) noexcept
+	{
+		constexpr std::size_t ghost = (OrderT == 4) ? 2 : 1;
+		const std::size_t n = grid.Count(0);
+		const auto& hx = grid.Spacings(0);
+
+		if (lineBuf.size() < n + 2 * ghost)
+			lineBuf.resize(n + 2 * ghost);
+
+		FillGhostCells1D<RealT, ghost>(lineBuf.data(), u, n, 1, hx.front(), hx.back(), bc.Low(0), bc.High(0));
+		if constexpr (OrderT == 2)
+			DiffusionCentral2_1D<RealT, AccumulateT>(rhs, 1, lineBuf.data(), hx.data(), n, coeff);
+		else
+			DiffusionCentral4_1D<RealT, AccumulateT>(rhs, 1, lineBuf.data(), n, hx.front(), coeff);
+	}
+
 	// Applies 2D diffusion (coeff * laplacian(u)) on column-major matrices (nx x ny).
 	template<std::floating_point RealT, std::size_t OrderT = 2, bool AccumulateT = false>
 		requires (OrderT == 2 || OrderT == 4)

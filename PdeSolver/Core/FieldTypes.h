@@ -145,4 +145,62 @@ namespace pde
 		FillField<ProviderT>(field.View(), grid, std::forward<FuncT>(func));
 		return field;
 	}
+
+	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT, typename FieldT>
+	[[nodiscard]] constexpr MutableFieldViewT<DimT, RealT, ProviderT> AsMutableView(FieldT& field) noexcept
+	{
+		if constexpr (std::is_same_v<std::remove_cvref_t<FieldT>, MutableFieldViewT<DimT, RealT, ProviderT>>)
+			return field;
+		else
+			return field.View();
+	}
+
+	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT, typename FieldT>
+	[[nodiscard]] constexpr ConstFieldViewT<DimT, RealT, ProviderT> AsConstView(const FieldT& field) noexcept
+	{
+		if constexpr (std::is_same_v<std::remove_cvref_t<FieldT>, ConstFieldViewT<DimT, RealT, ProviderT>>)
+			return field;
+		else if constexpr (std::is_same_v<std::remove_cvref_t<FieldT>, MutableFieldViewT<DimT, RealT, ProviderT>>)
+			return ConstFieldViewT<DimT, RealT, ProviderT>(field);
+		else
+			return field.View();
+	}
+
+	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	[[nodiscard]] constexpr la::VectorView<RealT, ProviderT, la::Dynamic, 1> AsFlatVectorView(auto&& field) noexcept
+	{
+		if constexpr (DimT == 1)
+		{
+			assert(field.Stride() == 1);
+			return la::VectorView<RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Size(), 1);
+		}
+		else if constexpr (DimT == 2)
+		{
+			assert(field.LeadingDimension() == field.Rows());
+			return la::VectorView<RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols(), 1);
+		}
+		else
+		{
+			return la::VectorView<RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols() * field.Slices(), 1);
+		}
+	}
+
+	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	[[nodiscard]] constexpr la::VectorView<const RealT, ProviderT, la::Dynamic, 1> AsConstFlatVectorView(const auto& field) noexcept
+	{
+		if constexpr (DimT == 1)
+		{
+			assert(field.Stride() == 1);
+			return la::VectorView<const RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Size(), 1);
+		}
+		else if constexpr (DimT == 2)
+		{
+			assert(field.LeadingDimension() == field.Rows());
+			return la::VectorView<const RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols(), 1);
+		}
+		else
+		{
+			return la::VectorView<const RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols() * field.Slices(), 1);
+		}
+	}
 }	 // namespace pde

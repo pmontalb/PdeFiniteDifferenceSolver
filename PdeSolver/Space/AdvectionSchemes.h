@@ -74,4 +74,38 @@ namespace pde
 	using Weno5Z = WenoScheme<5, WenoWeighting::Z>;
 	using Weno9Js = WenoScheme<9, WenoWeighting::JiangShu>;
 	using Weno9Z = WenoScheme<9, WenoWeighting::Z>;
+
+	// Pairs an advection discretization with a diffusion discretization (e.g. Weno5Z + Central2 for IMEX).
+	template<typename AdvectionSchemeT, typename DiffusionSchemeT>
+	struct SplitSpaceScheme
+	{
+		using AdvectionScheme = AdvectionSchemeT;
+		using DiffusionScheme = DiffusionSchemeT;
+	};
+
+	template<typename SchemeT>
+	struct SpaceSchemeTraits
+	{
+		using AdvectionScheme = SchemeT;
+		using DiffusionScheme = SchemeT;
+	};
+
+	template<typename AdvT, typename DiffT>
+	struct SpaceSchemeTraits<SplitSpaceScheme<AdvT, DiffT>>
+	{
+		using AdvectionScheme = AdvT;
+		using DiffusionScheme = DiffT;
+	};
+
+	template<typename SchemeT>
+	inline constexpr bool isWenoScheme = false;
+
+	template<std::size_t OrderT, WenoWeighting WeightingT>
+	inline constexpr bool isWenoScheme<WenoScheme<OrderT, WeightingT>> = true;
+
+	template<typename SchemeT>
+	inline constexpr bool isMusclScheme = false;
+
+	template<FluxLimiter LimiterT>
+	inline constexpr bool isMusclScheme<MusclTvd<LimiterT>> = true;
 }	 // namespace pde

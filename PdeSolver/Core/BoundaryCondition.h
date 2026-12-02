@@ -76,10 +76,34 @@ namespace pde
 			return faces[2 * axis];
 		}
 
+		[[nodiscard]] constexpr BoundaryCondition<RealT>& Low(const std::size_t axis) noexcept
+		{
+			assert(axis < DimT);
+			return faces[2 * axis];
+		}
+
 		[[nodiscard]] constexpr const BoundaryCondition<RealT>& High(const std::size_t axis) const noexcept
 		{
 			assert(axis < DimT);
 			return faces[2 * axis + 1];
+		}
+
+		[[nodiscard]] constexpr BoundaryCondition<RealT>& High(const std::size_t axis) noexcept
+		{
+			assert(axis < DimT);
+			return faces[2 * axis + 1];
+		}
+
+		constexpr void SetLow(const std::size_t axis, const BoundaryCondition<RealT>& bc) noexcept
+		{
+			assert(axis < DimT);
+			faces[2 * axis] = bc;
+		}
+
+		constexpr void SetHigh(const std::size_t axis, const BoundaryCondition<RealT>& bc) noexcept
+		{
+			assert(axis < DimT);
+			faces[2 * axis + 1] = bc;
 		}
 
 		[[nodiscard]] constexpr bool IsAxisPeriodic(const std::size_t axis) const noexcept
