@@ -9,6 +9,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <string>
@@ -983,9 +985,29 @@ namespace
 	}
 }	 // namespace
 
-int main()
+int main(const int argc, char** const argv)
 {
-	ImVis::App app({ .title = "PdeViewer — Interactive 1D / 2D / 3D PDE Lab", .width = 1680, .height = 980, .vsync = true });
+	bool captureDocs = false;
+	std::filesystem::path captureDir = "docs/images";
+	for (int i = 1; i < argc; ++i)
+	{
+		const std::string_view arg(argv[i]);
+		if (arg == "--capture-docs")
+		{
+			captureDocs = true;
+			if (i + 1 < argc && argv[i + 1][0] != '-')
+				captureDir = argv[++i];
+		}
+	}
+
+	if (captureDocs)
+		std::filesystem::create_directories(captureDir);
+
+	ImVis::App app({ .title = "PdeViewer — Interactive 1D / 2D / 3D PDE Lab",
+					 .width = captureDocs ? 1440 : 1680,
+					 .height = captureDocs ? 840 : 980,
+					 .vsync = !captureDocs,
+					 .visible = !captureDocs });
 	if (!app.IsValid())
 		return 1;
 
@@ -1064,11 +1086,67 @@ int main()
 	convStudy.timeChoiceA = 0;
 	convStudy.timeChoiceB = 2;
 
+	struct DocShot
+	{
+		int tabIndex;
+		std::string filename;
+	};
+	const std::array<DocShot, 5> docShots {
+		DocShot { 0, "burgers_1d_comparison.png" },
+		DocShot { 3, "wave_2d.png" },
+		DocShot { 7, "advdiff_2d_comparison.png" },
+		DocShot { 8, "heat_3d.png" },
+		DocShot { 9, "convergence_order.png" }
+	};
+	std::size_t docShotIdx = 0;
+	int docShotFrames = 0;
+
+	if (captureDocs)
+	{
+		// 1. Burgers 1D: WENO5-Z vs Central2 (shock capturing vs Gibbs oscillations)
+		hyp1D.compare = true;
+		hyp1D.a.cfg.pdeKind = PdeKind::Burgers;
+		hyp1D.a.cfg.init.kindIdx = static_cast<std::size_t>(InitKind::Sine);
+		hyp1D.a.cfg.spaceChoice = 0; // WENO5-Z
+		hyp1D.b.cfg = hyp1D.a.cfg;
+		hyp1D.b.cfg.spaceChoice = 9; // Central2
+		hyp1D.Reset();
+		for (int s = 0; s < 105; ++s)
+			hyp1D.StepOnce();
+
+		// 2. Wave 2D: symmetric Gaussian concentric ring wavefront
+		wave2D.compare = false;
+		wave2D.a.cfg.init.kindIdx = static_cast<std::size_t>(InitKind::Gaussian);
+		wave2D.a.cfg.init.width = 0.08;
+		wave2D.Reset();
+		for (int s = 0; s < 58; ++s)
+			wave2D.StepOnce();
+
+		// 3. Advection-Diffusion 2D: Hundsdorfer-Verwer ADI vs Douglas-Rachford ADI
+		advDiff2D.compare = true;
+		advDiff2D.Reset();
+		for (int s = 0; s < 55; ++s)
+			advDiff2D.StepOnce();
+
+		// 4. Parabolic 3D: Double Peak orthogonal slices + GPU ray-marched volume
+		heat3D.Reset();
+		for (int s = 0; s < 18; ++s)
+			heat3D.StepOnce();
+
+		// 5. Convergence Order: TR-BDF2 (2nd order) vs TR-TR-BDF3 (3rd order)
+		convStudy.compare = true;
+		convStudy.modeIdx = 0;
+		convStudy.pdeIdx = 0;
+		convStudy.timeChoiceA = 0; // TR-BDF2
+		convStudy.timeChoiceB = 2; // TR-TR-BDF3
+		convStudy.dirty = true;
+	}
+
 	ImVis::Camera3D camSlice = ImVis::Camera3D::View(-35.0f, 28.0f, 3.2f);
 	ImVis::Camera3D camVol = ImVis::Camera3D::View(-40.0f, 25.0f, 3.2f);
 
 	int activeTab = 0;
-	bool playing = true;
+	bool playing = !captureDocs;
 	int stepsPerFrame = 2;
 	bool showContours = true;
 	ImVis::Colormap cmap = ImVis::Colormap::Parula;
@@ -1129,16 +1207,19 @@ int main()
 		}
 	};
 
-	app.Run([&](const ImVis::FrameContext& frame)
+	app.Run([&](const ImVis::FrameContext&)
 	{
+		const int forcedTab = (captureDocs && docShotIdx < docShots.size()) ? docShots[docShotIdx].tabIndex : -1;
+		if (forcedTab >= 0)
+			activeTab = forcedTab;
 		ImVis::MainMenuBar([&]()
 		{
 			ImVis::Menu("File", [&]()
 			{
 				if (ImVis::MenuItem("Export PNG (pde_viewer.png)", "Ctrl+S"))
 				{
-					const bool ok = ImVis::SaveFig("pde_viewer.png", frame.framebufferWidth, frame.framebufferHeight);
-					exportStatus = ok ? "Saved pde_viewer.png" : "PNG export failed";
+					app.RequestScreenshot("pde_viewer.png");
+					exportStatus = "Saved pde_viewer.png";
 				}
 				ImVis::Separator();
 				if (ImVis::MenuItem("Quit", "Alt+F4"))
@@ -1334,55 +1415,55 @@ int main()
 		{
 			ImVis::TabBar("PdeTabs", [&]()
 			{
-				ImVis::TabItem("Hyperbolic 1D", [&]()
+				ImVis::TabItem("Hyperbolic 1D", forcedTab == 0, [&]()
 				{
 					activeTab = 0;
 					RenderView1D("Hyp1D", hyp1D);
 				});
 
-				ImVis::TabItem("Hyperbolic 2D", [&]()
+				ImVis::TabItem("Hyperbolic 2D", forcedTab == 1, [&]()
 				{
 					activeTab = 1;
 					RenderView2D("Hyp2D", hyp2D, cmap, showContours);
 				});
 
-				ImVis::TabItem("Wave 1D", [&]()
+				ImVis::TabItem("Wave 1D", forcedTab == 2, [&]()
 				{
 					activeTab = 2;
 					RenderView1D("Wave1D", wave1D);
 				});
 
-				ImVis::TabItem("Wave 2D", [&]()
+				ImVis::TabItem("Wave 2D", forcedTab == 3, [&]()
 				{
 					activeTab = 3;
 					RenderView2D("Wave2D", wave2D, cmap, showContours);
 				});
 
-				ImVis::TabItem("Parabolic 1D", [&]()
+				ImVis::TabItem("Parabolic 1D", forcedTab == 4, [&]()
 				{
 					activeTab = 4;
 					RenderView1D("Heat1D", heat1D);
 				});
 
-				ImVis::TabItem("Parabolic 2D", [&]()
+				ImVis::TabItem("Parabolic 2D", forcedTab == 5, [&]()
 				{
 					activeTab = 5;
 					RenderView2D("Heat2D", heat2D, cmap, showContours);
 				});
 
-				ImVis::TabItem("Advection-Diffusion 1D", [&]()
+				ImVis::TabItem("Advection-Diffusion 1D", forcedTab == 6, [&]()
 				{
 					activeTab = 6;
 					RenderView1D("AdvDiff1D", advDiff1D);
 				});
 
-				ImVis::TabItem("Advection-Diffusion 2D", [&]()
+				ImVis::TabItem("Advection-Diffusion 2D", forcedTab == 7, [&]()
 				{
 					activeTab = 7;
 					RenderView2D("AdvDiff2D", advDiff2D, cmap, showContours);
 				});
 
-				ImVis::TabItem("Parabolic 3D", [&]()
+				ImVis::TabItem("Parabolic 3D", forcedTab == 8, [&]()
 				{
 					activeTab = 8;
 					const ImVis::Data::Volume3DView<double> volView {
@@ -1423,7 +1504,7 @@ int main()
 					});
 				});
 
-				ImVis::TabItem("Convergence Order", [&]()
+				ImVis::TabItem("Convergence Order", forcedTab == 9, [&]()
 				{
 					activeTab = 9;
 					if (convStudy.dirty)
@@ -1452,6 +1533,23 @@ int main()
 				});
 			});
 		});
+
+		if (captureDocs)
+		{
+			++docShotFrames;
+			if (docShotIdx < docShots.size() && docShotFrames >= 5)
+			{
+				const auto outPath = captureDir / docShots[docShotIdx].filename;
+				std::printf("Capturing %s...\n", outPath.string().c_str());
+				app.RequestScreenshot(outPath);
+				++docShotIdx;
+				docShotFrames = 0;
+			}
+			else if (docShotIdx >= docShots.size() && docShotFrames >= 2)
+			{
+				app.RequestClose();
+			}
+		}
 	});
 
 	return 0;

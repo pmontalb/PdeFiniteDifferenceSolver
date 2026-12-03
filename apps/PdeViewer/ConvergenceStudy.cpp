@@ -36,6 +36,48 @@ namespace viewer
 			}
 		}
 
+		[[nodiscard]] double ExpectedSpaceOrder(const SpaceKind sk) noexcept
+		{
+			switch (sk)
+			{
+				case SpaceKind::Weno9Js:
+				case SpaceKind::Weno9Z: return 9.0;
+				case SpaceKind::Weno5Js:
+				case SpaceKind::Weno5Z: return 5.0;
+				case SpaceKind::Central4: return 4.0;
+				case SpaceKind::Weno3Js:
+				case SpaceKind::Weno3Z: return 3.0;
+				case SpaceKind::Upwind1: return 1.0;
+				default: return 2.0;
+			}
+		}
+
+		[[nodiscard]] double ExpectedTimeOrder(const TimeKind tk) noexcept
+		{
+			switch (tk)
+			{
+				case TimeKind::Rkf45: return 5.0;
+				case TimeKind::Rk4:
+				case TimeKind::RungeKuttaThreeEight:
+				case TimeKind::AdamsBashforth4:
+				case TimeKind::AdamsMoulton4:
+				case TimeKind::RungeKuttaGaussLegendre4: return 4.0;
+				case TimeKind::Rk3:
+				case TimeKind::SspRk3:
+				case TimeKind::AdamsBashforth3:
+				case TimeKind::AdamsMoulton3:
+				case TimeKind::TrTrBdf3:
+				case TimeKind::ImImBdf3:
+				case TimeKind::RichardsonExtrapolation3:
+				case TimeKind::Sdirk32Adaptive: return 3.0;
+				case TimeKind::ExplicitEuler:
+				case TimeKind::ExplicitEulerWave:
+				case TimeKind::ImplicitEuler:
+				case TimeKind::LaxFriedrichs: return 1.0;
+				default: return 2.0;
+			}
+		}
+
 		[[nodiscard]] double SolveBurgersCharacteristic(const double s, const double speedScale, const double t, const double meanVal, const double amp,
 														const double kTwoPi) noexcept
 		{
@@ -174,17 +216,100 @@ namespace viewer
 		constexpr double burgersMean = 0.5;
 		constexpr double burgersAmp = 0.18;
 
+		const bool isSpaceTimeScheme = (timeKind == TimeKind::LaxFriedrichs || timeKind == TimeKind::LaxWendroff || timeKind == TimeKind::MacCormack);
+		const bool needSemiDiscreteRef = (modeIdx == 0 && !isSpaceTimeScheme && !sweepNs.empty()
+										  && (pdeKind == PdeKind::LinearAdvection || pdeKind == PdeKind::Burgers || pdeKind == PdeKind::AdvectionDiffusion));
+
+		la::Vector<double, hostProvider> ref1D {};
+		la::Matrix<double, hostProvider> ref2D {};
+		if (needSemiDiscreteRef && dim == 1)
+		{
+			const std::size_t nxFixed = static_cast<std::size_t>(std::clamp(fixedNx, 8, 256));
+			const double hFixed = 1.0 / static_cast<double>(nxFixed);
+			const double maxLam = MaxSpectralRadius(pdeKind, spaceKind, 1, hFixed);
+			const auto stabNt = static_cast<std::size_t>(std::ceil(tEnd * maxLam / 1.8)) + 8;
+			const std::size_t ntRef = std::clamp(std::max({ 4 * sweepNs.back(), std::size_t { 512 }, stabNt }), std::size_t { 512 }, std::size_t { 16384 });
+			const double dtRef = tEnd / static_cast<double>(ntRef);
+			const auto gridRef = pde::Grid1D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = nxFixed });
+			const auto bcRef = pde::BoundarySet1D<double>::Periodic();
+			ref1D = (pdeKind == PdeKind::Burgers)
+					  ? pde::MakeField<hostProvider>(gridRef, [&](const double x) { return burgersMean + burgersAmp * std::sin(kTwoPi * x); })
+					  : pde::MakeField<hostProvider>(gridRef, [&](const double x) { return std::sin(kTwoPi * x); });
+			auto vRef = pde::MakeZeroField<hostProvider>(gridRef);
+			const auto refStep = BuildStepper1D({ .pdeKind = pdeKind,
+												  .spaceKind = spaceKind,
+												  .timeKind = TimeKind::Rk4,
+												  .grid = gridRef,
+												  .bc = bcRef,
+												  .diffusion = diffusion,
+												  .velocity = velocity,
+												  .waveSpeed = waveSpeed },
+												ref1D, vRef);
+			for (std::size_t s = 0; s < ntRef; ++s)
+				refStep(dtRef);
+		}
+		else if (needSemiDiscreteRef && dim == 2)
+		{
+			const std::size_t nxFixed = static_cast<std::size_t>(std::clamp(fixedNx, 8, 32));
+			const double hFixed = 1.0 / static_cast<double>(nxFixed);
+			const double maxLam = MaxSpectralRadius(pdeKind, spaceKind, 2, hFixed);
+			const auto stabNt = static_cast<std::size_t>(std::ceil(tEnd * maxLam / 1.8)) + 8;
+			const std::size_t ntRef = std::clamp(std::max({ 4 * sweepNs.back(), std::size_t { 512 }, stabNt }), std::size_t { 512 }, std::size_t { 16384 });
+			const double dtRef = tEnd / static_cast<double>(ntRef);
+			const auto gridRef = pde::Grid2D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = nxFixed }, { .min = 0.0, .max = 1.0, .count = nxFixed });
+			const auto bcRef = pde::BoundarySet2D<double>::Periodic();
+			ref2D = (pdeKind == PdeKind::Burgers)
+					  ? pde::MakeField<hostProvider>(gridRef, [&](const double x, const double y) { return burgersMean + burgersAmp * std::sin(kTwoPi * (x + y)); })
+					  : pde::MakeField<hostProvider>(gridRef, [&](const double x, const double y) { return std::sin(kTwoPi * x) * std::sin(kTwoPi * y); });
+			auto vRef = pde::MakeZeroField<hostProvider>(gridRef);
+			const auto refStep = BuildStepper2D({ .pdeKind = pdeKind,
+												  .spaceKind = spaceKind,
+												  .timeKind = TimeKind::Rk4,
+												  .grid = gridRef,
+												  .bc = bcRef,
+												  .diffusion = diffusion,
+												  .velX = velocity,
+												  .velY = velY,
+												  .waveSpeed = waveSpeed },
+												ref2D, vRef);
+			for (std::size_t s = 0; s < ntRef; ++s)
+				refStep(dtRef);
+		}
+
 		for (const std::size_t nVal : sweepNs)
 		{
 			const std::size_t nxCap = (dim == 3) ? 14 : (dim == 2 ? 32 : 256);
 			const std::size_t nx = (modeIdx == 0) ? static_cast<std::size_t>(std::clamp(fixedNx, 6, static_cast<int>(nxCap))) : nVal;
 			const double h = 1.0 / static_cast<double>(nx);
 			std::size_t nt = (modeIdx == 0) ? nVal : static_cast<std::size_t>(std::clamp(fixedNt, 32, 8192));
-			if (modeIdx == 1 && autoStable && stabRadius > 0.0)
+			if (modeIdx == 1 && autoStable)
 			{
-				const double maxLam = MaxSpectralRadius(pdeKind, spaceKind, dim, h);
-				const auto reqNt = static_cast<std::size_t>(std::ceil(tEnd * maxLam / stabRadius)) + 4;
-				nt = std::clamp(std::max(nt, reqNt), std::size_t { 32 }, std::size_t { 20000 });
+				if (stabRadius > 0.0)
+				{
+					const double maxLam = MaxSpectralRadius(pdeKind, spaceKind, dim, h);
+					const auto reqNt = static_cast<std::size_t>(std::ceil(tEnd * maxLam / stabRadius)) + 4;
+					nt = std::max(nt, reqNt);
+				}
+				// For high-order spatial schemes (e.g., WENO5/WENO9), scale dt ~ h^(p_space / p_time)
+				// so temporal truncation error does not mask the spatial convergence rate.
+				if (!isSpaceTimeScheme)
+				{
+					const double pSpace = ExpectedSpaceOrder(spaceKind);
+					const double pTime = ExpectedTimeOrder(timeKind);
+					if (pSpace > 2.5 && pTime >= 1.0)
+					{
+						const double omega = kTwoPi * std::max(0.5, (pdeKind == PdeKind::Wave) ? waveSpeed : std::abs(velocity));
+						const double targetErr = std::max(1e-12, 0.05 * std::pow(kTwoPi * h, pSpace));
+						const double reqDt = std::pow(targetErr, 1.0 / pTime) / std::max(1.0, omega);
+						if (reqDt > 1e-9)
+						{
+							const auto accNt = static_cast<std::size_t>(std::ceil(tEnd / reqDt));
+							nt = std::max(nt, accNt);
+						}
+					}
+				}
+				const std::size_t ntCap = (dim == 1) ? std::size_t { 16000 } : std::size_t { 2500 };
+				nt = std::clamp(nt, std::size_t { 32 }, ntCap);
 			}
 			const double dt = tEnd / static_cast<double>(nt);
 
@@ -207,49 +332,56 @@ namespace viewer
 													 .waveSpeed = waveSpeed },
 												   u, v);
 
-				la::Vector<double, hostProvider> exact {};
-				if (pdeKind == PdeKind::Heat)
+				for (std::size_t s = 0; s < nt; ++s)
+					stepFn(dt);
+
+				if (needSemiDiscreteRef)
 				{
-					double lambda = -diffusion * kTwoPi * kTwoPi;
-					if (modeIdx == 0)
-					{
-						lambda = (spaceKind == SpaceKind::Central4)
-								   ? (diffusion * (-2.0 * std::cos(2.0 * kTwoPi * h) + 32.0 * std::cos(kTwoPi * h) - 30.0) / (12.0 * h * h))
-								   : (diffusion * 2.0 * (std::cos(kTwoPi * h) - 1.0) / (h * h));
-					}
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x) { return std::exp(lambda * tEnd) * std::sin(kTwoPi * x); });
-				}
-				else if (pdeKind == PdeKind::LinearAdvection)
-				{
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x) { return std::sin(kTwoPi * (x - velocity * tEnd)); });
-				}
-				else if (pdeKind == PdeKind::Burgers)
-				{
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x)
-														 { return SolveBurgersCharacteristic(x, velocity, tEnd, burgersMean, burgersAmp, kTwoPi); });
-				}
-				else if (pdeKind == PdeKind::Wave)
-				{
-					double omega = kTwoPi * waveSpeed;
-					if (modeIdx == 0)
-					{
-						const double c2 = waveSpeed * waveSpeed;
-						const double lam = (spaceKind == SpaceKind::Central4)
-											 ? (c2 * (-2.0 * std::cos(2.0 * kTwoPi * h) + 32.0 * std::cos(kTwoPi * h) - 30.0) / (12.0 * h * h))
-											 : (c2 * 2.0 * (std::cos(kTwoPi * h) - 1.0) / (h * h));
-						omega = std::sqrt(-lam);
-					}
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x) { return std::sin(kTwoPi * x) * std::cos(omega * tEnd); });
+					err = pde::LInfError(u.View(), ref1D.View());
 				}
 				else
 				{
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x)
-														 { return std::exp(-diffusion * kTwoPi * kTwoPi * tEnd) * std::sin(kTwoPi * (x - velocity * tEnd)); });
+					la::Vector<double, hostProvider> exact {};
+					if (pdeKind == PdeKind::Heat)
+					{
+						double lambda = -diffusion * kTwoPi * kTwoPi;
+						if (modeIdx == 0)
+						{
+							lambda = (spaceKind == SpaceKind::Central4)
+									   ? (diffusion * (-2.0 * std::cos(2.0 * kTwoPi * h) + 32.0 * std::cos(kTwoPi * h) - 30.0) / (12.0 * h * h))
+									   : (diffusion * 2.0 * (std::cos(kTwoPi * h) - 1.0) / (h * h));
+						}
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x) { return std::exp(lambda * tEnd) * std::sin(kTwoPi * x); });
+					}
+					else if (pdeKind == PdeKind::LinearAdvection)
+					{
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x) { return std::sin(kTwoPi * (x - velocity * tEnd)); });
+					}
+					else if (pdeKind == PdeKind::Burgers)
+					{
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x)
+															 { return SolveBurgersCharacteristic(x, velocity, tEnd, burgersMean, burgersAmp, kTwoPi); });
+					}
+					else if (pdeKind == PdeKind::Wave)
+					{
+						double omega = kTwoPi * waveSpeed;
+						if (modeIdx == 0)
+						{
+							const double c2 = waveSpeed * waveSpeed;
+							const double lam = (spaceKind == SpaceKind::Central4)
+												 ? (c2 * (-2.0 * std::cos(2.0 * kTwoPi * h) + 32.0 * std::cos(kTwoPi * h) - 30.0) / (12.0 * h * h))
+												 : (c2 * 2.0 * (std::cos(kTwoPi * h) - 1.0) / (h * h));
+							omega = std::sqrt(-lam);
+						}
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x) { return std::sin(kTwoPi * x) * std::cos(omega * tEnd); });
+					}
+					else
+					{
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x)
+															 { return std::exp(-diffusion * kTwoPi * kTwoPi * tEnd) * std::sin(kTwoPi * (x - velocity * tEnd)); });
+					}
+					err = pde::LInfError(u.View(), exact.View());
 				}
-
-				for (std::size_t s = 0; s < nt; ++s)
-					stepFn(dt);
-				err = pde::LInfError(u.View(), exact.View());
 			}
 			else if (dim == 2)
 			{
@@ -270,56 +402,63 @@ namespace viewer
 													 .waveSpeed = waveSpeed },
 												   u, v);
 
-				la::Matrix<double, hostProvider> exact {};
-				if (pdeKind == PdeKind::Heat)
+				for (std::size_t s = 0; s < nt; ++s)
+					stepFn(dt);
+
+				if (needSemiDiscreteRef)
 				{
-					double lambda = -2.0 * diffusion * kTwoPi * kTwoPi;
-					if (modeIdx == 0)
-					{
-						const double lam1 = (spaceKind == SpaceKind::Central4)
-											  ? (diffusion * (-2.0 * std::cos(2.0 * kTwoPi * h) + 32.0 * std::cos(kTwoPi * h) - 30.0) / (12.0 * h * h))
-											  : (diffusion * 2.0 * (std::cos(kTwoPi * h) - 1.0) / (h * h));
-						lambda = 2.0 * lam1;
-					}
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
-														 { return std::exp(lambda * tEnd) * std::sin(kTwoPi * x) * std::sin(kTwoPi * y); });
-				}
-				else if (pdeKind == PdeKind::LinearAdvection)
-				{
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
-														 { return std::sin(kTwoPi * (x - velocity * tEnd)) * std::sin(kTwoPi * (y - velY * tEnd)); });
-				}
-				else if (pdeKind == PdeKind::Burgers)
-				{
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
-														 { return SolveBurgersCharacteristic(x + y, velocity + velY, tEnd, burgersMean, burgersAmp, kTwoPi); });
-				}
-				else if (pdeKind == PdeKind::Wave)
-				{
-					double omega = std::sqrt(2.0) * kTwoPi * waveSpeed;
-					if (modeIdx == 0)
-					{
-						const double c2 = waveSpeed * waveSpeed;
-						const double lam1 = (spaceKind == SpaceKind::Central4)
-											  ? (c2 * (-2.0 * std::cos(2.0 * kTwoPi * h) + 32.0 * std::cos(kTwoPi * h) - 30.0) / (12.0 * h * h))
-											  : (c2 * 2.0 * (std::cos(kTwoPi * h) - 1.0) / (h * h));
-						omega = std::sqrt(-2.0 * lam1);
-					}
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
-														 { return std::sin(kTwoPi * x) * std::sin(kTwoPi * y) * std::cos(omega * tEnd); });
+					err = pde::LInfError(pde::AsConstFlatVectorView<2, double, hostProvider>(u), pde::AsConstFlatVectorView<2, double, hostProvider>(ref2D));
 				}
 				else
 				{
-					exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
-														 {
-															 return std::exp(-2.0 * diffusion * kTwoPi * kTwoPi * tEnd) * std::sin(kTwoPi * (x - velocity * tEnd))
-																  * std::sin(kTwoPi * (y - velY * tEnd));
-														 });
+					la::Matrix<double, hostProvider> exact {};
+					if (pdeKind == PdeKind::Heat)
+					{
+						double lambda = -2.0 * diffusion * kTwoPi * kTwoPi;
+						if (modeIdx == 0)
+						{
+							const double lam1 = (spaceKind == SpaceKind::Central4)
+												  ? (diffusion * (-2.0 * std::cos(2.0 * kTwoPi * h) + 32.0 * std::cos(kTwoPi * h) - 30.0) / (12.0 * h * h))
+												  : (diffusion * 2.0 * (std::cos(kTwoPi * h) - 1.0) / (h * h));
+							lambda = 2.0 * lam1;
+						}
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
+															 { return std::exp(lambda * tEnd) * std::sin(kTwoPi * x) * std::sin(kTwoPi * y); });
+					}
+					else if (pdeKind == PdeKind::LinearAdvection)
+					{
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
+															 { return std::sin(kTwoPi * (x - velocity * tEnd)) * std::sin(kTwoPi * (y - velY * tEnd)); });
+					}
+					else if (pdeKind == PdeKind::Burgers)
+					{
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
+															 { return SolveBurgersCharacteristic(x + y, velocity + velY, tEnd, burgersMean, burgersAmp, kTwoPi); });
+					}
+					else if (pdeKind == PdeKind::Wave)
+					{
+						double omega = std::sqrt(2.0) * kTwoPi * waveSpeed;
+						if (modeIdx == 0)
+						{
+							const double c2 = waveSpeed * waveSpeed;
+							const double lam1 = (spaceKind == SpaceKind::Central4)
+												  ? (c2 * (-2.0 * std::cos(2.0 * kTwoPi * h) + 32.0 * std::cos(kTwoPi * h) - 30.0) / (12.0 * h * h))
+												  : (c2 * 2.0 * (std::cos(kTwoPi * h) - 1.0) / (h * h));
+							omega = std::sqrt(-2.0 * lam1);
+						}
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
+															 { return std::sin(kTwoPi * x) * std::sin(kTwoPi * y) * std::cos(omega * tEnd); });
+					}
+					else
+					{
+						exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
+															 {
+																 return std::exp(-2.0 * diffusion * kTwoPi * kTwoPi * tEnd) * std::sin(kTwoPi * (x - velocity * tEnd))
+																	  * std::sin(kTwoPi * (y - velY * tEnd));
+															 });
+					}
+					err = pde::LInfError(pde::AsConstFlatVectorView<2, double, hostProvider>(u), pde::AsConstFlatVectorView<2, double, hostProvider>(exact));
 				}
-
-				for (std::size_t s = 0; s < nt; ++s)
-					stepFn(dt);
-				err = pde::LInfError(pde::AsConstFlatVectorView<2, double, hostProvider>(u), pde::AsConstFlatVectorView<2, double, hostProvider>(exact));
 			}
 			else
 			{
@@ -356,6 +495,8 @@ namespace viewer
 			}
 		}
 
+		// Filter out points near double-precision roundoff floor (err < ~3.6e-12 => log2Err < -38.0)
+		constexpr double roundoffFloorLog2 = -38.0;
 		double sumX = 0.0;
 		double sumY = 0.0;
 		double sumXX = 0.0;
@@ -363,7 +504,7 @@ namespace viewer
 		std::size_t fitCount = 0;
 		for (std::size_t i = 0; i < res.log2H.size(); ++i)
 		{
-			if (res.log2Err[i] > -43.0)
+			if (res.log2Err[i] > roundoffFloorLog2)
 			{
 				sumX += res.log2H[i];
 				sumY += res.log2Err[i];
@@ -390,7 +531,7 @@ namespace viewer
 				double ssRes = 0.0;
 				for (std::size_t i = 0; i < res.log2H.size(); ++i)
 				{
-					if (res.log2Err[i] > -43.0)
+					if (res.log2Err[i] > roundoffFloorLog2)
 					{
 						ssTot += (res.log2Err[i] - meanY) * (res.log2Err[i] - meanY);
 						ssRes += (res.log2Err[i] - res.fitY[i]) * (res.log2Err[i] - res.fitY[i]);
