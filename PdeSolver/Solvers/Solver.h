@@ -7,6 +7,7 @@
 #include "PdeSolver/Time/ExplicitRungeKutta.h"
 #include "PdeSolver/Time/ImexIntegrators.h"
 #include "PdeSolver/Time/ImplicitIntegrators.h"
+#include "PdeSolver/Time/MultistepIntegrators.h"
 #include "PdeSolver/Time/SpaceTimeSchemes.h"
 #include "PdeSolver/Time/WaveIntegrators.h"
 
@@ -22,12 +23,14 @@ namespace pde
 		using Type = std::conditional_t<
 			isExplicitRkScheme<TimeSchemeT>, ExplicitRkWorkspace<DimT, RealT, ProviderT>,
 			std::conditional_t<
-				isSpaceTimeScheme<TimeSchemeT>, SpaceTimeWorkspace<DimT, RealT, ProviderT>,
+				isMultistepExplicitScheme<TimeSchemeT>, MultistepWorkspace<DimT, RealT, ProviderT>,
 				std::conditional_t<
-					isWaveTimeScheme<TimeSchemeT>, WaveWorkspace<DimT, RealT, ProviderT>,
-					std::conditional_t<isImplicitTimeScheme<TimeSchemeT>, ImplicitWorkspace<DimT, RealT, ProviderT>,
-									   std::conditional_t<isAdiTimeScheme<TimeSchemeT>, AdiWorkspace<DimT, RealT, ProviderT>,
-														  ImexWorkspace<DimT, RealT, ProviderT>>>>>>;
+					isSpaceTimeScheme<TimeSchemeT>, SpaceTimeWorkspace<DimT, RealT, ProviderT>,
+					std::conditional_t<
+						isWaveTimeScheme<TimeSchemeT>, WaveWorkspace<DimT, RealT, ProviderT>,
+						std::conditional_t<isImplicitTimeScheme<TimeSchemeT>, ImplicitWorkspace<DimT, RealT, ProviderT>,
+										   std::conditional_t<isAdiTimeScheme<TimeSchemeT>, AdiWorkspace<DimT, RealT, ProviderT>,
+															  ImexWorkspace<DimT, RealT, ProviderT>>>>>>>;
 	};
 
 	// Non-owning PDE solver facade: never owns the solution field(s); operates directly on caller-provided
@@ -67,6 +70,8 @@ namespace pde
 		{
 			if constexpr (isExplicitRkScheme<TimeSchemeT>)
 				StepExplicitRk<TimeSchemeT, SpaceSchemeT>(uNext, uCurr, dt, _problem, _workspace);
+			else if constexpr (isMultistepExplicitScheme<TimeSchemeT>)
+				StepMultistepExplicit<TimeSchemeT, SpaceSchemeT>(uNext, uCurr, dt, _problem, _workspace);
 			else if constexpr (isSpaceTimeScheme<TimeSchemeT>)
 				StepSpaceTime<TimeSchemeT>(uNext, uCurr, dt, _problem, _workspace);
 			else if constexpr (isImplicitTimeScheme<TimeSchemeT>)

@@ -2,12 +2,16 @@
 
 #include "Boundary.h"
 #include "PdeSolver/Core/Grid.h"
+#include "PdeSolver/Space/AdvectionSchemes.h"
+#include "PdeSolver/Space/DiffusionSchemes.h"
 
 #include <Simd.h>
 #include <Utilities/Assert.h>
 
+#include <array>
 #include <concepts>
 #include <cstddef>
+#include <type_traits>
 #include <vector>
 
 namespace pde::host::kernel
@@ -208,5 +212,97 @@ namespace pde::host::kernel
 					DiffusionCentral4_1D<RealT, true>(rhs + offR, strideSliceRhs, lineBuf.data(), nz, hz.front(), coeff);
 			}
 		}
+	}
+
+	// Adds inhomogeneous BC contribution scale * b_bc along a 1D axis line.
+	template<std::floating_point RealT, typename AdvSchemeT = Central2>
+		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
+	inline void AddAxisBoundaryRhs1D(RealT* const __restrict rhs, const std::size_t stride, const std::vector<RealT>& spacings, const RealT velocity,
+									 const RealT diffusion, const BoundaryCondition<RealT>& lowBc, const BoundaryCondition<RealT>& highBc, const RealT scale) noexcept
+	{
+		const std::size_t n = spacings.size() + 1;
+		LA_ASSUME(n >= 2);
+
+		const auto lowContrib = [&](const RealT h) -> RealT
+		{
+			RealT cMinus = diffusion / (h * h);
+			if constexpr (std::is_same_v<AdvSchemeT, Central2>)
+				cMinus += velocity / (2 * h);
+			else if (velocity >= 0)
+				cMinus += velocity / h;
+
+			switch (lowBc.type)
+			{
+				case BoundaryType::Dirichlet: return scale * 2 * lowBc.value * cMinus;
+				case BoundaryType::Neumann: return scale * 2 * h * lowBc.value * cMinus;
+				case BoundaryType::Robin: return scale * (2 * h * lowBc.value / lowBc.beta) * cMinus;
+				case BoundaryType::Periodic:
+				case BoundaryType::Outflow:
+				default: return 0;
+			}
+		};
+
+		const auto highContrib = [&](const RealT h) -> RealT
+		{
+			RealT cPlus = diffusion / (h * h);
+			if constexpr (std::is_same_v<AdvSchemeT, Central2>)
+				cPlus += -velocity / (2 * h);
+			else if (velocity < 0)
+				cPlus += -velocity / h;
+
+			switch (highBc.type)
+			{
+				case BoundaryType::Dirichlet: return scale * 2 * highBc.value * cPlus;
+				case BoundaryType::Neumann: return scale * 2 * h * highBc.value * cPlus;
+				case BoundaryType::Robin: return scale * (2 * h * highBc.value / highBc.beta) * cPlus;
+				case BoundaryType::Periodic:
+				case BoundaryType::Outflow:
+				default: return 0;
+			}
+		};
+
+		rhs[0] += lowContrib(spacings.front());
+		rhs[(n - 1) * stride] += highContrib(spacings.back());
+	}
+
+	template<std::floating_point RealT, typename AdvSchemeT = Central2>
+		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
+	inline void AddBoundaryRhs1D(RealT* const __restrict rhs, const Grid1D<RealT>& grid, const RealT velocity, const RealT diffusion, const BoundarySet1D<RealT>& bc,
+								 const RealT scale) noexcept
+	{
+		AddAxisBoundaryRhs1D<RealT, AdvSchemeT>(rhs, 1, grid.Spacings(0), velocity, diffusion, bc.Low(0), bc.High(0), scale);
+	}
+
+	template<std::floating_point RealT, typename AdvSchemeT = Central2>
+		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
+	inline void AddBoundaryRhs2D(RealT* const __restrict rhs, const std::size_t ldRhs, const Grid2D<RealT>& grid, const std::array<RealT, 2>& velocity,
+								 const RealT diffusion, const BoundarySet2D<RealT>& bc, const RealT scale) noexcept
+	{
+		const std::size_t nx = grid.Count(0);
+		const std::size_t ny = grid.Count(1);
+		for (std::size_t j = 0; j < ny; ++j)
+			AddAxisBoundaryRhs1D<RealT, AdvSchemeT>(rhs + j * ldRhs, 1, grid.Spacings(0), velocity[0], diffusion, bc.Low(0), bc.High(0), scale);
+		for (std::size_t i = 0; i < nx; ++i)
+			AddAxisBoundaryRhs1D<RealT, AdvSchemeT>(rhs + i, ldRhs, grid.Spacings(1), velocity[1], diffusion, bc.Low(1), bc.High(1), scale);
+	}
+
+	template<std::floating_point RealT, typename AdvSchemeT = Central2>
+		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
+	inline void AddBoundaryRhs3D(RealT* const __restrict rhs, const std::size_t strideColRhs, const std::size_t strideSliceRhs, const Grid3D<RealT>& grid,
+								 const std::array<RealT, 3>& velocity, const RealT diffusion, const BoundarySet3D<RealT>& bc, const RealT scale) noexcept
+	{
+		const std::size_t nx = grid.Count(0);
+		const std::size_t ny = grid.Count(1);
+		const std::size_t nz = grid.Count(2);
+		for (std::size_t k = 0; k < nz; ++k)
+			for (std::size_t j = 0; j < ny; ++j)
+				AddAxisBoundaryRhs1D<RealT, AdvSchemeT>(rhs + j * strideColRhs + k * strideSliceRhs, 1, grid.Spacings(0), velocity[0], diffusion, bc.Low(0), bc.High(0),
+														scale);
+		for (std::size_t k = 0; k < nz; ++k)
+			for (std::size_t i = 0; i < nx; ++i)
+				AddAxisBoundaryRhs1D<RealT, AdvSchemeT>(rhs + i + k * strideSliceRhs, strideColRhs, grid.Spacings(1), velocity[1], diffusion, bc.Low(1), bc.High(1), scale);
+		for (std::size_t j = 0; j < ny; ++j)
+			for (std::size_t i = 0; i < nx; ++i)
+				AddAxisBoundaryRhs1D<RealT, AdvSchemeT>(rhs + i + j * strideColRhs, strideSliceRhs, grid.Spacings(2), velocity[2], diffusion, bc.Low(2), bc.High(2), scale);
 	}
 }	 // namespace pde::host::kernel

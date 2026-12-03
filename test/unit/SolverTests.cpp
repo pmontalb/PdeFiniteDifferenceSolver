@@ -51,10 +51,17 @@ namespace
 
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::ExplicitEuler>(64), runScheme.template operator()<pde::ExplicitEuler>(128)), 0.95);
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::Rk2>(32), runScheme.template operator()<pde::Rk2>(64)), 1.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::RungeKuttaRalston>(32), runScheme.template operator()<pde::RungeKuttaRalston>(64)), 1.95);
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::SspRk2>(32), runScheme.template operator()<pde::SspRk2>(64)), 1.95);
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::Rk3>(32), runScheme.template operator()<pde::Rk3>(64)), 2.95);
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::SspRk3>(32), runScheme.template operator()<pde::SspRk3>(64)), 2.95);
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::Rk4>(16), runScheme.template operator()<pde::Rk4>(32)), 3.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::RungeKuttaThreeEight>(16), runScheme.template operator()<pde::RungeKuttaThreeEight>(32)), 3.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::AdamsBashforth2>(64), runScheme.template operator()<pde::AdamsBashforth2>(128)), 1.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::AdamsBashforth3>(64), runScheme.template operator()<pde::AdamsBashforth3>(128)), 2.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::AdamsBashforth4>(64), runScheme.template operator()<pde::AdamsBashforth4>(128)), 3.9);
+		// Adaptive RKF45: single macro-step across tEnd = 0.5 auto-substeps to target tolerance
+		EXPECT_LT(runScheme.template operator()<pde::Rkf45>(1), 1e-6);
 	}
 
 	TEST(SolverTests, ImplicitOrders1DHeat)
@@ -88,6 +95,14 @@ namespace
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::ImBdf2>(16), runScheme.template operator()<pde::ImBdf2>(32)), 1.95);
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::TrTrBdf3>(16), runScheme.template operator()<pde::TrTrBdf3>(32)), 2.95);
 		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::ImImBdf3>(16), runScheme.template operator()<pde::ImImBdf3>(32)), 2.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::RungeKuttaGaussLegendre4>(8), runScheme.template operator()<pde::RungeKuttaGaussLegendre4>(16)), 3.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::AdamsMoulton2>(16), runScheme.template operator()<pde::AdamsMoulton2>(32)), 1.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::AdamsMoulton3>(32), runScheme.template operator()<pde::AdamsMoulton3>(64)), 2.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::AdamsMoulton4>(32), runScheme.template operator()<pde::AdamsMoulton4>(64)), 3.9);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::RichardsonExtrapolation2>(64), runScheme.template operator()<pde::RichardsonExtrapolation2>(128)), 1.95);
+		EXPECT_GT(MeasureRate(runScheme.template operator()<pde::RichardsonExtrapolation3>(64), runScheme.template operator()<pde::RichardsonExtrapolation3>(128)), 2.95);
+		// Adaptive stiff SDIRK3(2): single macro-step across tEnd = 0.4 auto-substeps to target tolerance
+		EXPECT_LT(runScheme.template operator()<pde::Sdirk32Adaptive>(1), 1e-5);
 
 		// Variable-step BDF2 check
 		std::vector<double> varTimes;
@@ -148,6 +163,12 @@ namespace
 		pde::Solver<decltype(linearProb), pde::Central2, pde::MacCormack> mcSolver(linearProb);
 		mcSolver.Advance(uMc, pde::TimeGrid<double>::Uniform(0.0, tEnd, 64));
 		EXPECT_LT(pde::LInfError(uMc.View(), exact.View()), 1e-2);
+
+		// Leapfrog 2nd order on linear advection (non-dissipative)
+		auto uLf = pde::MakeField<hostProvider>(grid, [](const double x) { return std::sin(twoPi * x); });
+		pde::Solver<decltype(linearProb), pde::Central2, pde::Leapfrog> lfSolver(linearProb);
+		lfSolver.Advance(uLf, pde::TimeGrid<double>::Uniform(0.0, tEnd, 64));
+		EXPECT_LT(pde::LInfError(uLf.View(), exact.View()), 1e-2);
 
 		// WENO5-Z + SSP-RK3 high-order accuracy on linear advection
 		auto uWeno = pde::MakeField<hostProvider>(grid, [](const double x) { return std::sin(twoPi * x); });

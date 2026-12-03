@@ -52,7 +52,7 @@ namespace pde
 		FieldStorageT<DimT, RealT, ProviderT> fPrev {};
 		RealT dtPrev = RealT { 0 };
 		bool hasPrev = false;
-		std::vector<RealT> lineBuf {};
+		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needHistory) noexcept
 		{
@@ -112,24 +112,28 @@ namespace pde
 
 			// Factor pure symmetric diffusion operator (I - gamma * dt * D * L) ONCE for both stages
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
-			const bool okF = diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, alpha);
-			assert(okF);
-			(void) okF;
+			if (!diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, alpha))
+			{
+				assert(false);
+				return;
+			}
 
 			// Stage 1: (I - gamma*dt*G) u1 = u^n + gamma*dt*F(u^n) + gamma*dt*b_bc
-			EvaluateExplicitPart<SpaceSchemeT>(ws.f0, uCurr, problem, ws.lineBuf);
+			EvaluateExplicitPart<SpaceSchemeT>(ws.f0, uCurr, problem, ws.spatialScratch);
 			la::Copy(flatRhs, flatCurr);
 			la::ScaledMultiplyAddEqual(flatRhs, flatF0, alpha);
 			AddBoundaryRhs<Central2>(ws.rhs, problem.grid, zeroVel, problem.diffusion, problem.bc, alpha);
 
 			la::Copy(flatU1, flatCurr);
-			const bool okS1 = diffSys.Solve(ws.u1, ws.rhs);
-			assert(okS1);
-			(void) okS1;
+			if (!diffSys.Solve(ws.u1, ws.rhs))
+			{
+				assert(false);
+				return;
+			}
 
 			// Stage 2: (I - gamma*dt*G) u^{n+1} = u^n + dt*(delta*F(u^n) + (1-delta)*F(u1) + (1-gamma)*G(u1)) + gamma*dt*b_bc
-			EvaluateExplicitPart<SpaceSchemeT>(ws.f1, ws.u1, problem, ws.lineBuf);
-			EvaluateImplicitPart<SpaceSchemeT>(ws.g1, ws.u1, problem, ws.lineBuf);
+			EvaluateExplicitPart<SpaceSchemeT>(ws.f1, ws.u1, problem, ws.spatialScratch);
+			EvaluateImplicitPart<SpaceSchemeT>(ws.g1, ws.u1, problem, ws.spatialScratch);
 
 			la::Copy(flatRhs, flatCurr);
 			la::ScaledMultiplyAddEqual(flatRhs, flatF0, delta * dt);
@@ -138,9 +142,11 @@ namespace pde
 			AddBoundaryRhs<Central2>(ws.rhs, problem.grid, zeroVel, problem.diffusion, problem.bc, alpha);
 
 			la::Copy(flatNext, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.u1));
-			const bool okS2 = diffSys.Solve(uNext, ws.rhs);
-			assert(okS2);
-			(void) okS2;
+			if (!diffSys.Solve(uNext, ws.rhs))
+			{
+				assert(false);
+				return;
+			}
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, ImexSbdf2>)
 		{
@@ -151,7 +157,7 @@ namespace pde
 			if (!ws.hasPrev)
 			{
 				la::Copy(flatPrev, flatCurr);
-				EvaluateExplicitPart<SpaceSchemeT>(ws.fPrev, uCurr, problem, ws.lineBuf);
+				EvaluateExplicitPart<SpaceSchemeT>(ws.fPrev, uCurr, problem, ws.spatialScratch);
 				StepImex<ImexArk2, SpaceSchemeT>(uNext, uCurr, dt, problem, ws);
 				ws.dtPrev = dt;
 				ws.hasPrev = true;
@@ -165,7 +171,7 @@ namespace pde
 			const RealT cPrev = -(r * r) / ((RealT { 1 } + r) * alpha0);
 			const RealT effDt = dt / alpha0;
 
-			EvaluateExplicitPart<SpaceSchemeT>(ws.f0, uCurr, problem, ws.lineBuf);
+			EvaluateExplicitPart<SpaceSchemeT>(ws.f0, uCurr, problem, ws.spatialScratch);
 
 			auto flatRhs = AsFlatVectorView<DimT, RealT, ProviderT>(ws.rhs);
 			la::Copy(flatRhs, flatCurr);
@@ -179,14 +185,18 @@ namespace pde
 			la::Copy(flatFPrev, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.f0));
 
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
-			const bool okF = diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, effDt);
-			assert(okF);
-			(void) okF;
+			if (!diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, effDt))
+			{
+				assert(false);
+				return;
+			}
 
 			la::Copy(flatNext, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.uPrev));
-			const bool okS = diffSys.Solve(uNext, ws.rhs);
-			assert(okS);
-			(void) okS;
+			if (!diffSys.Solve(uNext, ws.rhs))
+			{
+				assert(false);
+				return;
+			}
 
 			ws.dtPrev = dt;
 		}

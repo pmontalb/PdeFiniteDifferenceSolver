@@ -29,9 +29,10 @@ namespace pde
 	// AdvSchemeT may be Central2 or Upwind1.
 	template<la::Provider ProviderT = la::defaultProvider, typename AdvSchemeT = Central2, std::floating_point RealT>
 		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
-	[[nodiscard]] inline TridiagonalOperator1D<RealT, ProviderT> AssembleTridiagonalAxis(const std::vector<RealT>& spacings, const RealT velocity, const RealT diffusion,
-																						 const BoundaryCondition<RealT>& lowBc, const BoundaryCondition<RealT>& highBc,
-																						 const RealT scale = RealT { 1 }, const RealT diagShift = RealT { 0 }) noexcept
+	[[nodiscard]] inline TridiagonalOperator1D<RealT, ProviderT> AssembleTridiagonalAxis(const std::vector<RealT>& spacings, const std::type_identity_t<RealT> velocity,
+																						 const std::type_identity_t<RealT> diffusion, const BoundaryCondition<RealT>& lowBc,
+																						 const BoundaryCondition<RealT>& highBc, const std::type_identity_t<RealT> scale = 1,
+																						 const std::type_identity_t<RealT> diagShift = 0) noexcept
 	{
 		const std::size_t n = spacings.size() + 1;
 		LA_ASSUME(n >= 2);
@@ -161,9 +162,10 @@ namespace pde
 	}
 
 	template<la::Provider ProviderT = la::defaultProvider, typename AdvSchemeT = Central2, std::floating_point RealT>
-	[[nodiscard]] inline TridiagonalOperator1D<RealT, ProviderT> AssembleTridiagonal1D(const Grid1D<RealT>& grid, const RealT velocity, const RealT diffusion,
-																					   const BoundarySet1D<RealT>& bc, const RealT scale = RealT { 1 },
-																					   const RealT diagShift = RealT { 0 }) noexcept
+	[[nodiscard]] inline TridiagonalOperator1D<RealT, ProviderT> AssembleTridiagonal1D(const Grid1D<RealT>& grid, const std::type_identity_t<RealT> velocity,
+																					   const std::type_identity_t<RealT> diffusion, const BoundarySet1D<RealT>& bc,
+																					   const std::type_identity_t<RealT> scale = 1,
+																					   const std::type_identity_t<RealT> diagShift = 0) noexcept
 	{
 		return AssembleTridiagonalAxis<ProviderT, AdvSchemeT>(grid.Spacings(0), velocity, diffusion, bc.Low(0), bc.High(0), scale, diagShift);
 	}
@@ -172,8 +174,9 @@ namespace pde
 	// Indexing matches column-major la::Matrix: flatIdx(i, j) = i + j * nx.
 	template<la::Provider ProviderT = la::defaultProvider, typename AdvSchemeT = Central2, std::floating_point RealT>
 	[[nodiscard]] inline la::SparseMatrix<RealT, ProviderT, la::SparseFormat::CSR> AssembleCsr2D(const Grid2D<RealT>& grid, const std::array<RealT, 2>& velocity,
-																								 const RealT diffusion, const BoundarySet2D<RealT>& bc,
-																								 const RealT scale = RealT { 1 }, const RealT diagShift = RealT { 0 }) noexcept
+																								 const std::type_identity_t<RealT> diffusion, const BoundarySet2D<RealT>& bc,
+																								 const std::type_identity_t<RealT> scale = 1,
+																								 const std::type_identity_t<RealT> diagShift = 0) noexcept
 	{
 		const std::size_t nx = grid.Count(0);
 		const std::size_t ny = grid.Count(1);
@@ -231,8 +234,9 @@ namespace pde
 	// Indexing matches ColumnRowDepthTensor: flatIdx(i, j, k) = i + j * nx + k * nx * ny.
 	template<la::Provider ProviderT = la::defaultProvider, typename AdvSchemeT = Central2, std::floating_point RealT>
 	[[nodiscard]] inline la::SparseMatrix<RealT, ProviderT, la::SparseFormat::CSR> AssembleCsr3D(const Grid3D<RealT>& grid, const std::array<RealT, 3>& velocity,
-																								 const RealT diffusion, const BoundarySet3D<RealT>& bc,
-																								 const RealT scale = RealT { 1 }, const RealT diagShift = RealT { 0 }) noexcept
+																								 const std::type_identity_t<RealT> diffusion, const BoundarySet3D<RealT>& bc,
+																								 const std::type_identity_t<RealT> scale = 1,
+																								 const std::type_identity_t<RealT> diagShift = 0) noexcept
 	{
 		const std::size_t nx = grid.Count(0);
 		const std::size_t ny = grid.Count(1);

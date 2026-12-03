@@ -11,6 +11,7 @@ endif ()
 
 option(PDE_USE_CUDA "Enable CUDA kernels and cuBLAS/cuSPARSE backend" ${_pde_default_cuda})
 option(PDE_USE_IMVIS "Enable ImVis interactive visualization integration" ON)
+option(PDE_BUILD_APPS "Build PdeViewer and PdeCli applications" ON)
 
 if (PDE_USE_CUDA)
 	set(LANGUAGES_USE_CUDA ON)
@@ -36,6 +37,9 @@ endif ()
 add_subdirectory(PdeSolver)
 
 if (PROJECT_IS_TOP_LEVEL)
+	if (PDE_BUILD_APPS)
+		add_subdirectory(apps)
+	endif ()
 	if (CMAKE_TESTING_ENABLED)
 		add_subdirectory(test/unit)
 	endif ()

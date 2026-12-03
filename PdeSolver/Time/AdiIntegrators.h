@@ -55,7 +55,7 @@ namespace pde
 		FieldStorageT<DimT, RealT, ProviderT> bufC {};
 		FieldStorageT<DimT, RealT, ProviderT> bufD {};
 		la::Matrix<RealT, ProviderT> gatherMat {};
-		std::vector<RealT> lineBuf {};
+		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needExtra) noexcept
 		{
@@ -174,9 +174,11 @@ namespace pde
 					for (std::size_t j = 0; j < ny; ++j)
 						AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + j * ld, 1, h, velocity, diffusion, lowBc, highBc, alpha);
 
-					const bool ok = _op.isPeriodic ? _cyclic.Solve(field) : _tridiag.Solve(field);
-					assert(ok);
-					(void) ok;
+					if (!(_op.isPeriodic ? _cyclic.Solve(field) : _tridiag.Solve(field)))
+					{
+						assert(false);
+						return;
+					}
 				}
 				else
 				{
@@ -187,9 +189,11 @@ namespace pde
 					{
 						// Direct row-major view along Y (zero transpose, SIMD SolveRowWise!)
 						la::DenseMatrixView<RealT, ProviderT, la::MatrixLayout::RowMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> rowView(field.Data(), ny, nx, nx);
-						const bool ok = _tridiag.Solve(rowView);
-						assert(ok);
-						(void) ok;
+						if (!_tridiag.Solve(rowView))
+						{
+							assert(false);
+							return;
+						}
 					}
 					else
 					{
@@ -199,9 +203,11 @@ namespace pde
 							for (std::size_t j = 0; j < ny; ++j)
 								gatherMat(j, i) = field(i, j);
 
-						const bool ok = _op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat);
-						assert(ok);
-						(void) ok;
+						if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
+						{
+							assert(false);
+							return;
+						}
 
 						for (std::size_t i = 0; i < nx; ++i)
 							for (std::size_t j = 0; j < ny; ++j)
@@ -226,9 +232,11 @@ namespace pde
 					// Contiguous nx x (ny * nz) column-major view!
 					la::DenseMatrixView<RealT, ProviderT, la::MatrixLayout::ColumnMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> matView(field.Data(), nx, ny * nz,
 																																					 nx);
-					const bool ok = _op.isPeriodic ? _cyclic.Solve(matView) : _tridiag.Solve(matView);
-					assert(ok);
-					(void) ok;
+					if (!(_op.isPeriodic ? _cyclic.Solve(matView) : _tridiag.Solve(matView)))
+					{
+						assert(false);
+						return;
+					}
 				}
 				else if constexpr (AxisT == 1)
 				{
@@ -248,9 +256,11 @@ namespace pde
 								gatherMat(j, col) = field(i, j, k);
 						}
 
-					const bool ok = _op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat);
-					assert(ok);
-					(void) ok;
+					if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
+					{
+						assert(false);
+						return;
+					}
 
 					for (std::size_t k = 0; k < nz; ++k)
 						for (std::size_t i = 0; i < nx; ++i)
@@ -278,9 +288,11 @@ namespace pde
 								gatherMat(k, col) = field(i, j, k);
 						}
 
-					const bool ok = _op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat);
-					assert(ok);
-					(void) ok;
+					if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
+					{
+						assert(false);
+						return;
+					}
 
 					for (std::size_t j = 0; j < ny; ++j)
 						for (std::size_t i = 0; i < nx; ++i)
@@ -326,20 +338,21 @@ namespace pde
 
 			AdiAxisSolver<RealT, provider> solverX {};
 			AdiAxisSolver<RealT, provider> solverY {};
-			const bool okX = solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), halfDt);
-			const bool okY = solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), halfDt);
-			assert(okX && okY);
-			(void) okX;
-			(void) okY;
+			if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), halfDt)
+				|| !solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), halfDt))
+			{
+				assert(false);
+				return;
+			}
 
 			// Half-step 1: (I - 0.5*dt*Lx) u* = u^n + 0.5*dt*Ly(u^n)
-			ApplyDirectionalOperator<1, AdvScheme>(ws.bufA, uCurr, problem.grid, vel[1], diff, problem.bc, ws.lineBuf);
+			ApplyDirectionalOperator<1, AdvScheme>(ws.bufA, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
 			auto flatA = AsFlatVectorView<2, RealT, provider>(ws.bufA);
 			la::ScaledMultiplyAdd(flatA, flatCurr, RealT { 1 }, halfDt);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, halfDt, ws.gatherMat);
 
 			// Half-step 2: (I - 0.5*dt*Ly) u^{n+1} = u* + 0.5*dt*Lx(u*)
-			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufA, problem.grid, vel[0], diff, problem.bc, ws.lineBuf);
+			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufA, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
 			auto flatB = AsFlatVectorView<2, RealT, provider>(ws.bufB);
 			la::ScaledMultiplyAdd(flatB, AsConstFlatVectorView<2, RealT, provider>(ws.bufA), RealT { 1 }, halfDt);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufB, problem.grid, vel[1], diff, problem.bc, halfDt, ws.gatherMat);
@@ -352,42 +365,48 @@ namespace pde
 			const RealT alpha = RealT { 0.5 } * dt;
 
 			// y0 = u^n + dt * L(u^n)
-			EvaluateRhs<SpaceSchemeT>(ws.bufA, uCurr, problem, ws.lineBuf);
+			EvaluateRhs<SpaceSchemeT>(ws.bufA, uCurr, problem, ws.spatialScratch);
 			auto flatY = AsFlatVectorView<dim, RealT, provider>(ws.bufA);
 			const auto flatLd = AsConstFlatVectorView<dim, RealT, provider>(ws.bufB);
 			la::ScaledMultiplyAdd(flatY, flatCurr, RealT { 1 }, dt);
 
 			// Sweep X
 			{
-				ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.lineBuf);
+				ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
 				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 				AdiAxisSolver<RealT, provider> solverX {};
-				const bool ok = solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha);
-				assert(ok);
-				(void) ok;
+				if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha))
+				{
+					assert(false);
+					return;
+				}
 				solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, alpha, ws.gatherMat);
 			}
 
 			// Sweep Y
 			{
-				ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.lineBuf);
+				ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
 				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 				AdiAxisSolver<RealT, provider> solverY {};
-				const bool ok = solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha);
-				assert(ok);
-				(void) ok;
+				if (!solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha))
+				{
+					assert(false);
+					return;
+				}
 				solverY.template SolveInPlace<1, AdvScheme>(ws.bufA, problem.grid, vel[1], diff, problem.bc, alpha, ws.gatherMat);
 			}
 
 			// Sweep Z (3D)
 			if constexpr (dim == 3)
 			{
-				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.lineBuf);
+				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
 				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 				AdiAxisSolver<RealT, provider> solverZ {};
-				const bool ok = solverZ.template Factor<AdvScheme>(problem.grid.Spacings(2), vel[2], diff, problem.bc.Low(2), problem.bc.High(2), alpha);
-				assert(ok);
-				(void) ok;
+				if (!solverZ.template Factor<AdvScheme>(problem.grid.Spacings(2), vel[2], diff, problem.bc.Low(2), problem.bc.High(2), alpha))
+				{
+					assert(false);
+					return;
+				}
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}
 
@@ -403,16 +422,19 @@ namespace pde
 			AdiAxisSolver<RealT, provider> solverX {};
 			AdiAxisSolver<RealT, provider> solverY {};
 			AdiAxisSolver<RealT, provider> solverZ {};
-			const bool okX = solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha);
-			const bool okY = solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha);
-			assert(okX && okY);
-			(void) okX;
-			(void) okY;
+			if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha)
+				|| !solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha))
+			{
+				assert(false);
+				return;
+			}
 			if constexpr (dim == 3)
 			{
-				const bool okZ = solverZ.template Factor<AdvScheme>(problem.grid.Spacings(2), vel[2], diff, problem.bc.Low(2), problem.bc.High(2), alpha);
-				assert(okZ);
-				(void) okZ;
+				if (!solverZ.template Factor<AdvScheme>(problem.grid.Spacings(2), vel[2], diff, problem.bc.Low(2), problem.bc.High(2), alpha))
+				{
+					assert(false);
+					return;
+				}
 			}
 
 			auto flatY = AsFlatVectorView<dim, RealT, provider>(ws.bufA);
@@ -421,22 +443,22 @@ namespace pde
 			auto flatYPred = AsFlatVectorView<dim, RealT, provider>(ws.bufD);
 
 			// Predictor: y0 = u^n + dt * L(u^n)
-			EvaluateRhs<SpaceSchemeT>(ws.bufC, uCurr, problem, ws.lineBuf);
+			EvaluateRhs<SpaceSchemeT>(ws.bufC, uCurr, problem, ws.spatialScratch);
 			la::ScaledMultiplyAdd(flatY0, flatCurr, RealT { 1 }, dt);
 			la::Copy(flatY, AsConstFlatVectorView<dim, RealT, provider>(ws.bufC));
 
 			// Predictor sweeps
-			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.lineBuf);
+			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
 			la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, alpha, ws.gatherMat);
 
-			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.lineBuf);
+			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
 			la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufA, problem.grid, vel[1], diff, problem.bc, alpha, ws.gatherMat);
 
 			if constexpr (dim == 3)
 			{
-				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.lineBuf);
+				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
 				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}
@@ -446,23 +468,23 @@ namespace pde
 
 			// Corrector: yTilde0 = y0 + 0.5 * dt * (L(yPred) - L(u^n))
 			// Note: L(u^n) = (y0 - u^n) / dt, so yTilde0 = 0.5 * u^n + 0.5 * y0 + 0.5 * dt * L(yPred)
-			EvaluateRhs<SpaceSchemeT>(ws.bufA, ws.bufD, problem, ws.lineBuf);
+			EvaluateRhs<SpaceSchemeT>(ws.bufA, ws.bufD, problem, ws.spatialScratch);
 			la::Scale(flatY, RealT { 0.5 } * dt);
 			la::ScaledMultiplyAddEqual(flatY, flatCurr, RealT { 0.5 });
 			la::ScaledMultiplyAddEqual(flatY, AsConstFlatVectorView<dim, RealT, provider>(ws.bufC), RealT { 0.5 });
 
 			// Corrector sweeps using the SAME factored axis solvers!
-			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[0], diff, problem.bc, ws.lineBuf);
+			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
 			la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, alpha, ws.gatherMat);
 
-			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[1], diff, problem.bc, ws.lineBuf);
+			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
 			la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufA, problem.grid, vel[1], diff, problem.bc, alpha, ws.gatherMat);
 
 			if constexpr (dim == 3)
 			{
-				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[2], diff, problem.bc, ws.lineBuf);
+				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
 				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}

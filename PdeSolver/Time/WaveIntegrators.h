@@ -63,7 +63,7 @@ namespace pde
 		FieldStorageT<DimT, RealT, ProviderT> accel {};
 		FieldStorageT<DimT, RealT, ProviderT> uPred {};
 		FieldStorageT<DimT, RealT, ProviderT> vPred {};
-		std::vector<RealT> lineBuf {};
+		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needPredictors) noexcept
 		{
@@ -92,7 +92,7 @@ namespace pde
 		if constexpr (std::is_same_v<TimeSchemeT, ExplicitEulerWave>)
 		{
 			ws.EnsureAllocated(problem.grid, false);
-			EvaluateRhs<SpaceSchemeT>(ws.accel, uCurr, problem, ws.lineBuf);
+			EvaluateRhs<SpaceSchemeT>(ws.accel, uCurr, problem, ws.spatialScratch);
 
 			if (uNext.Data() != uCurr.Data())
 				la::Copy(flatUNext, flatUCurr);
@@ -108,7 +108,7 @@ namespace pde
 			const auto flatAccel = AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.accel);
 
 			// 1. a^n = c^2 * laplacian(u^n)
-			EvaluateRhs<SpaceSchemeT>(ws.accel, uCurr, problem, ws.lineBuf);
+			EvaluateRhs<SpaceSchemeT>(ws.accel, uCurr, problem, ws.spatialScratch);
 
 			// 2. v^{n+1/2} = v^n + 0.5 * dt * a^n
 			if (vNext.Data() != vCurr.Data())
@@ -121,7 +121,7 @@ namespace pde
 			la::ScaledMultiplyAddEqual(flatUNext, AsConstFlatVectorView<DimT, RealT, ProviderT>(vNext), dt);
 
 			// 4. a^{n+1} = c^2 * laplacian(u^{n+1})
-			EvaluateRhs<SpaceSchemeT>(ws.accel, uNext, problem, ws.lineBuf);
+			EvaluateRhs<SpaceSchemeT>(ws.accel, uNext, problem, ws.spatialScratch);
 
 			// 5. v^{n+1} = v^{n+1/2} + 0.5 * dt * a^{n+1}
 			la::ScaledMultiplyAddEqual(flatVNext, flatAccel, RealT { 0.5 } * dt);
@@ -141,7 +141,7 @@ namespace pde
 			auto flatVPred = AsFlatVectorView<DimT, RealT, ProviderT>(ws.vPred);
 
 			// a^n = c^2 * laplacian(u^n)
-			EvaluateRhs<SpaceSchemeT>(ws.accel, uCurr, problem, ws.lineBuf);
+			EvaluateRhs<SpaceSchemeT>(ws.accel, uCurr, problem, ws.spatialScratch);
 
 			// Predictor:
 			//   uPred = u^n + dt * v^n + dt^2 * (0.5 - beta) * a^n
@@ -162,15 +162,19 @@ namespace pde
 
 			// Solve (I - beta * dt^2 * c^2 * L) u^{n+1} = uPred + alpha * b_bc
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> linSys {};
-			const bool factored = linSys.Factor(problem.grid, vel, diff, problem.bc, alpha);
-			assert(factored);
-			(void) factored;
+			if (!linSys.Factor(problem.grid, vel, diff, problem.bc, alpha))
+			{
+				assert(false);
+				return;
+			}
 
 			// Initial guess for iterative solvers: uPred
 			la::Copy(flatUNext, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.uPred));
-			const bool solved = linSys.Solve(uNext, ws.accel);
-			assert(solved);
-			(void) solved;
+			if (!linSys.Solve(uNext, ws.accel))
+			{
+				assert(false);
+				return;
+			}
 
 			// Corrector:
 			//   a^{n+1} = (u^{n+1} - uPred) / (beta * dt^2)

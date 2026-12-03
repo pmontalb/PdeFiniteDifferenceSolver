@@ -27,3 +27,12 @@ create_test(
 		DEPENDENCIES PdeSolver
 		SYSTEM_DEPENDENCIES GTest::gtest_main
 )
+
+if (PDE_USE_CUDA)
+	create_test(
+			NAME CudaParityTests
+			SOURCES CudaParityTests.cpp
+			DEPENDENCIES PdeSolver
+			SYSTEM_DEPENDENCIES GTest::gtest_main
+	)
+endif ()

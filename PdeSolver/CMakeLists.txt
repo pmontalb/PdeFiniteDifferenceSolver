@@ -5,5 +5,19 @@ target_include_directories(PdeSolver INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(PdeSolver INTERFACE LinearAlgebra)
 
 if (PDE_USE_CUDA)
+	add_library(PdeSolverCudaKernels STATIC
+			Kernels/Device/Diffusion.cu
+			Kernels/Device/Advection.cu
+			Kernels/Device/Weno.cu
+	)
+	target_include_directories(PdeSolverCudaKernels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+	target_link_libraries(PdeSolverCudaKernels PUBLIC LinearAlgebra)
+	target_compile_definitions(PdeSolverCudaKernels PUBLIC PDE_USE_CUDA)
+	set_target_properties(PdeSolverCudaKernels PROPERTIES
+			CUDA_STANDARD 20
+			CUDA_STANDARD_REQUIRED ON
+			CUDA_SEPARABLE_COMPILATION OFF
+	)
+	target_link_libraries(PdeSolver INTERFACE PdeSolverCudaKernels)
 	target_compile_definitions(PdeSolver INTERFACE PDE_USE_CUDA)
 endif ()

@@ -1,175 +1,61 @@
 # PdeFiniteDifferenceSolver
-C++ manager class for PdeFiniteDifferenceKernels API. The low level calls are managed in the namespace <i>pde::detail DeviceManager</i>, whereas the high level infrastructure is delegated to the particular solver type. 
 
-Only linear hyperbolic and parabolic PDEs are supported (up to 3D). The exposed implementation is through:
-- <i>AdvectionDiffusionSolver1D, AdvectionDiffusionSolver2D</i>
-- <i>WaveEquationSolver1D, WaveEquationSolver2D</i>
+A modern C++20 finite-difference PDE solver library for **1D, 2D, and 3D** time-dependent PDEs across both `float` and `double`, built on [`LinearAlgebra`](submodules/LinearAlgebra) and [`ImVis`](submodules/imvis) with symmetric SIMD host and CUDA device kernels.
 
-These solvers are implemented with the Curiously Recurring Template Pattern (CRTP), useful for delegating the members data type at compile time.
+## Supported PDEs
+- **Parabolic (Heat / Diffusion)**: `ParabolicPde<Dim, Real, Provider>` ($u_t = D \Delta u$)
+- **1st-Order Hyperbolic (Linear Advection & Inviscid Burgers)**: `AdvectionPde<Dim, Real, Provider, FluxType>` ($u_t + \nabla \cdot f(u) = 0$)
+- **2nd-Order Hyperbolic (Wave)**: `WavePde<Dim, Real, Provider>` ($u_{tt} = c^2 \Delta u$, with initial $u_0$ and $v_0$)
+- **Advection-Diffusion**: `AdvectionDiffusionPde<Dim, Real, Provider>` ($u_t + a \cdot \nabla u = D \Delta u$)
 
-For convenience's sake the following typedefs have been defined:
+## Orthogonal Discretizations
+- **Spatial schemes** (`PdeSolver/Space/`):
+  - Diffusion / Wave: `Central2` (arbitrary uniform & non-uniform grids), `Central4`
+  - Advection: `Upwind1`, `Central2`, `MusclTvd<Minmod|VanLeer|Superbee|Mc>`, `Weno3` / `Weno5` / `Weno9` (both **Jiang-Shu** and **Borges-Z** weighting)
+  - Mixed IMEX: `SplitSpaceScheme<AdvectionScheme, DiffusionScheme>` (e.g. `Weno5Z` + `Central2`)
+- **Time integrators** (`PdeSolver/Time/`):
+  - Explicit RK: `ExplicitEuler`, `Rk2`, `Rk3`, `Rk4`, `SspRk2`, `SspRk3` (Shu-Osher)
+  - Space-Time: `LaxFriedrichs`, `LaxWendroff`, `MacCormack`
+  - Wave (2nd-order): `ExplicitEulerWave`, `VelocityVerlet` (symplectic), `NewmarkBeta` (implicit)
+  - Implicit: `ImplicitEuler`, `TrapezoidalRule` (`CrankNicolson`), `ImplicitMidpoint`, variable-step `Bdf2`, `TrBdf2` / `ImBdf2`, `TrTrBdf3` / `ImImBdf3` (1 factorization per step across all stages)
+  - ADI (2D/3D): `PeacemanRachfordAdi`, `DouglasRachfordAdi`, `HundsdorferVerwerAdi`
+  - IMEX: `ImexArk2` (ARS(2,2,2)), variable-step `ImexSbdf2`
+- **Boundary conditions**: `Periodic`, `Dirichlet`, `Neumann`, `Robin`, `Outflow` (arbitrary per-face combinations).
 
-- Advection-Diffusion:
-```c++
-	typedef AdvectionDiffusionSolver1D<MemorySpace::Device, MathDomain::Float> GpuSingleAdvectionDiffusionSolver1D;
-	typedef GpuSingleAdvectionDiffusionSolver1D GpuFloatAdvectionDiffusionSolver1D;
-	typedef AdvectionDiffusionSolver1D<MemorySpace::Device, MathDomain::Double> GpuDoubleAdvectionDiffusionSolver1D;
-	typedef AdvectionDiffusionSolver1D<MemorySpace::Host, MathDomain::Float> CpuSingleAdvectionDiffusionSolver1D;
-	typedef CpuSingleAdvectionDiffusionSolver1D CpuFloatAdvectionDiffusionSolver1D;
-	typedef AdvectionDiffusionSolver1D<MemorySpace::Host, MathDomain::Double> CpuDoubleAdvectionDiffusionSolver1D;
-	typedef GpuSingleAdvectionDiffusionSolver1D ad1D;
-	typedef GpuDoubleAdvectionDiffusionSolver1D dad1D;
-  
-	typedef AdvectionDiffusionSolver2D<MemorySpace::Device, MathDomain::Float> GpuSingleAdvectionDiffusionSolver2D;
-	typedef GpuSingleAdvectionDiffusionSolver2D GpuFloatAdvectionDiffusionSolver2D;
-	typedef AdvectionDiffusionSolver2D<MemorySpace::Device, MathDomain::Double> GpuDoubleAdvectionDiffusionSolver2D;
-	typedef AdvectionDiffusionSolver2D<MemorySpace::Host, MathDomain::Float> CpuSingleAdvectionDiffusionSolver2D;
-	typedef CpuSingleAdvectionDiffusionSolver2D CpuFloatAdvectionDiffusionSolver2D;
-	typedef AdvectionDiffusionSolver2D<MemorySpace::Host, MathDomain::Double> CpuDoubleAdvectionDiffusionSolver2D;
-	typedef GpuSingleAdvectionDiffusionSolver2D ad2D;
-	typedef GpuDoubleAdvectionDiffusionSolver2D dad2D;
+## Non-Owning Solver API
+`pde::Solver` never owns the solution field — it operates directly on caller-provided `LinearAlgebra` vectors/matrices/tensors or non-owning views (enabling zero-copy ping-pong stepping with `ImVis`):
+
+```cpp
+#include <PdeSolver/PdeSolver.h>
+
+const auto grid = pde::Grid2D<double>::Periodic(
+    { .min = 0.0, .max = 1.0, .count = 64 },
+    { .min = 0.0, .max = 1.0, .count = 64 });
+
+const pde::ParabolicPde2D<double> problem {
+    .grid = grid,
+    .diffusion = 0.05,
+    .bc = pde::BoundarySet2D<double>::Periodic()
+};
+
+auto u = pde::MakeField(grid, [](double x, double y) {
+    return std::sin(2.0 * std::numbers::pi * x) * std::sin(2.0 * std::numbers::pi * y);
+});
+
+pde::Solver<decltype(problem), pde::Central2, pde::PeacemanRachfordAdi> solver(problem);
+solver.Advance(u, pde::TimeGrid<double>::Uniform(0.0, 0.25, 40));
 ```
 
-- Wave Equation:
-```c++
-	typedef WaveEquationSolver1D<MemorySpace::Device, MathDomain::Float> GpuSingleWaveEquationSolver1D;
-	typedef GpuSingleWaveEquationSolver1D GpuFloatWaveEquationSolver1D;
-	typedef WaveEquationSolver1D<MemorySpace::Device, MathDomain::Double> GpuDoubleWaveEquationSolver1D;
-	typedef WaveEquationSolver1D<MemorySpace::Host, MathDomain::Float> CpuSingleWaveEquationSolver1D;
-	typedef CpuSingleWaveEquationSolver1D CpuFloatWaveEquationSolver1D;
-	typedef WaveEquationSolver1D<MemorySpace::Host, MathDomain::Double> CpuDoubleSolver1D;
-	typedef GpuSingleWaveEquationSolver1D wave1D;
-	typedef GpuDoubleWaveEquationSolver1D dwave1D;
-  
-	typedef WaveEquationSolver2D<MemorySpace::Device, MathDomain::Float> GpuSingleWaveEquationSolver2D;
-	typedef GpuSingleWaveEquationSolver2D GpuFloatWaveEquationSolver2D;
-	typedef WaveEquationSolver2D<MemorySpace::Device, MathDomain::Double> GpuDoubleWaveEquationSolver2D;
-	typedef WaveEquationSolver2D<MemorySpace::Host, MathDomain::Float> CpuSingleWaveEquationSolver2D;
-	typedef CpuSingleWaveEquationSolver2D CpuFloatWaveEquationSolver2D;
-	typedef WaveEquationSolver2D<MemorySpace::Host, MathDomain::Double> CpuDoubleSolver2D;
-	typedef GpuSingleWaveEquationSolver2D wave2D;
-	typedef GpuDoubleWaveEquationSolver2D dwave2D;
+## Building & Running
+```bash
+git submodule update --init --recursive
+cmake --preset gcc-release
+cmake --build --preset gcc-release -j
+ctest --test-dir cmake-build-gcc-release --output-on-failure
+
+# Headless benchmarks
+./cmake-build-gcc-release/apps/PdeCli all
+
+# Interactive 1D / 2D / 3D ImVis viewer
+./cmake-build-gcc-release/apps/PdeViewer
 ```
-
-## Sample usage - 1D
-### Advection-Diffusion
-```c++
-	cl::vec grid = cl::LinSpace(0.0f, 1.0f, 128);
-	auto _grid = grid.Get();
-
-	std::vector<float> _initialCondition(grid.size());
-	for (unsigned i = 0; i < _initialCondition.size(); ++i)
-		_initialCondition[i] = sin(_grid[i]);
-
-	cl::vec initialCondition(_initialCondition);
-
-	unsigned steps = 100;
-	double dt = 1e-4;
-	float velocity = .05f;
-	float diffusion = 0.1f;
-	
-	BoundaryCondition leftBoundaryCondition(BoundaryConditionType::Neumann, 0.0);
-	BoundaryCondition rightBoundaryCondition(BoundaryConditionType::Neumann, 0.0);
-	BoundaryCondition1D boundaryConditions(leftBoundaryCondition, rightBoundaryCondition);
-
-	pde::GpuSinglePdeInputData1D data(initialCondition, grid, velocity, diffusion, dt, solverType, SpaceDiscretizerType::Centered, boundaryConditions);
-	pde::ad1D solver(data);
-
-	solver.Advance(steps);
-	const auto solution = solver.solution->columns[0]->Get();
-```
-
-### Wave Equation
-```c++
-	cl::dvec grid = cl::LinSpace<MemorySpace::Device, MathDomain::Double>(0.0, 1.0, 128);
-	auto _grid = grid.Get();
-
-	std::vector<double> _initialCondition(grid.size());
-	for (unsigned i = 0; i < _initialCondition.size(); ++i)
-		_initialCondition[i] = sin(_grid[i]);
-
-	cl::dvec initialCondition(_initialCondition);
-
-	unsigned steps = 100;
-	double dt = 1e-4;
-	double velocity = .05;
-	
-	BoundaryCondition leftBoundaryCondition(BoundaryConditionType::Neumann, 0.0);
-	BoundaryCondition rightBoundaryCondition(BoundaryConditionType::Neumann, 0.0);
-	BoundaryCondition1D boundaryConditions(leftBoundaryCondition, rightBoundaryCondition);
-
-	pde::GpuDoublePdeInputData1D data(initialCondition, grid, velocity, diffusion, dt, solverType, SpaceDiscretizerType::Centered, boundaryConditions);
-	pde::dwave1D solver(data);
-
-	solver.Advance(steps);
-	const auto solution = solver.solution->columns[0]->Get();
-```
-
-## Sample results - 1D
-I wrote a simple python script for plotting the results:
-
-### Hyperbolic - first order: transport equation
-- Numerical instability of the centered difference scheme (regardless of the time solver) <p align="center"> <img src="https://raw.githubusercontent.com/pmontalb/PdeFiniteDifferenceSolver/master/instability_compressed.gif"> </p>
-- Numerical diffusion induced by the Upwind scheme and solved by the Lax-Wendroff scheme <p align="center"> <img src="https://raw.githubusercontent.com/pmontalb/PdeFiniteDifferenceSolver/master/numericalDiffusion_compressed.gif"> </p>
-
-### Parabolic: heat equation, advection-diffusion equation
-- Numerical instability of Explicit Euler scheme <p align="center"> <img src="https://raw.githubusercontent.com/pmontalb/PdeFiniteDifferenceSolver/master/diffusionInstability_compressed.gif"> </p>
-- Numerical instability of Gauss-Legendre (4th order diagonally implicit Runge-Kutta) <p align="center"> <img src="https://raw.githubusercontent.com/pmontalb/PdeFiniteDifferenceSolver/master/rungeKuttaFourthOrderImplicitDiffusionInstability_compressed.gif"> </p>
-
-### Hyperbolic - second order: wave equation
-- Numerical instability of Implicit/Explicit Euler scheme <p align="center"> <img src="https://raw.githubusercontent.com/pmontalb/PdeFiniteDifferenceSolver/master/waveInstability1D_compressed.gif"> </p>
-
-## Sample usage - 2D
-### Advection-Diffusion
-```c++
-	cl::dvec xGrid = cl::LinSpace<MemorySpace::Device, MathDomain::Double>(0.0f, 1.0f, 32u);
-	cl::dvec yGrid = cl::LinSpace<MemorySpace::Device, MathDomain::Double>(0.0f, 1.0f, 32u);
-	double dt = 1e-5;
-	double xVelocity = .02;
-	double yVelocity = .05;
-	double diffusion = 1.0;
-
-	auto _xGrid = xGrid.Get();
-	auto _yGrid = yGrid.Get();
-	std::vector<double> _initialCondition(xGrid.size() * yGrid.size());
-	for (unsigned j = 0; j < _yGrid.size(); ++j)
-	    for (unsigned i = 0; i < _xGrid.size(); ++i)
-		_initialCondition[i + _xGrid.size() * j] = exp(-_xGrid[i] * _xGrid[i] - _yGrid[i] * _yGrid[i]);
-
-	cl::dmat initialCondition(_initialCondition, xGrid.size(), yGrid.size());
-
-	pde::GpuDoublePdeInputData2D data(initialCondition, xGrid, yGrid, xVelocity, yVelocity, diffusion, dt, solverType, SpaceDiscretizerType::Centered, boundaryConditions);
-	pde::dad2D solver(data);
-	const auto solution = solver.solution->columns[0]->Get();
-```
-
-### Wave Equation
-```c++
-	cl::dvec xGrid = cl::LinSpace<MemorySpace::Device, MathDomain::Double>(0.0f, 1.0f, 32u);
-	cl::dvec yGrid = cl::LinSpace<MemorySpace::Device, MathDomain::Double>(0.0f, 1.0f, 32u);
-	double dt = 1e-5;
-	double xVelocity = .02;
-
-	auto _xGrid = xGrid.Get();
-	auto _yGrid = yGrid.Get();
-	std::vector<double> _initialCondition(xGrid.size() * yGrid.size());
-	for (unsigned j = 0; j < _yGrid.size(); ++j)
-	    for (unsigned i = 0; i < _xGrid.size(); ++i)
-		_initialCondition[i + _xGrid.size() * j] = exp(-_xGrid[i] * _xGrid[i] - _yGrid[i] * _yGrid[i]);
-
-	cl::dmat initialCondition(_initialCondition, xGrid.size(), yGrid.size());
-
-	pde::GpuDoublePdeInputData2D data(initialCondition, xGrid, yGrid, xVelocity, 0.0, 0.0, dt, solverType, SpaceDiscretizerType::Centered, boundaryConditions);
-	pde::dwave2D solver(data);
-	const auto solution = solver.solution->columns[0]->Get();
-```
-
-## Sample results - 2D
-### Hyperbolic - first order: transport equation
-- Lax-Wendroff <p align="center"> <img src="https://raw.githubusercontent.com/pmontalb/PdeFiniteDifferenceSolver/master/transport2d_compressed.gif"> </p>
-
-### Parabolic: heat equation, advection-diffusion equation
-- Crank-Nicolson <p align="center"> <img src="https://raw.githubusercontent.com/pmontalb/PdeFiniteDifferenceSolver/master/diffusion2d_compressed.gif"> </p>
-
-### Hyperbolic - second order: wave equation
-- Explicit Euler <p align="center"> <img src="https://raw.githubusercontent.com/pmontalb/PdeFiniteDifferenceSolver/master/wave2d_compressed.gif"> </p>
