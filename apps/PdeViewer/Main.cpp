@@ -861,8 +861,8 @@ namespace
 			{
 				ax.XLabel("x").YLabel("u(x, t)").Legend(ImVis::LegendLocation::NorthEast);
 				ax.Plot(xsA, u0A, "--C7", { .label = "u(x, 0)" });
-				ax.Plot(xsA, uA, "-C0", { .label = "Setup A", .lineWidth = 2.4f });
-				ax.Plot(xsB, uB, "-C1", { .label = "Setup B", .lineWidth = 2.0f });
+				ax.Plot(xsB, uB, "-C1", { .label = "Setup B", .lineWidth = 1.8f });
+				ax.Plot(xsA, uA, "-C0", { .label = "Setup A", .lineWidth = 2.6f });
 			});
 
 			if (sameGrid)
@@ -1486,7 +1486,7 @@ int main(const int argc, char** const argv)
 						ImVis::Plot3D("3D Orthogonal Slices##Slice3D", camSlice, { .size = { halfW, avail.y }, .colormap = cmap, .showColorbar = false },
 									  [&](ImVis::Axes3D& ax)
 									  {
-										  ax.Title("Slice3D — Parabolic 3D");
+										  ax.Title("Slice3D - Parabolic 3D");
 										  ax.Labels("x", "y", "z");
 										  ax.Slice3D(volView, { .domainX = { 0.0, heat3D.boxLen }, .domainY = { 0.0, heat3D.boxLen }, .domainZ = { 0.0, heat3D.boxLen },
 																.sliceX = sliceX, .sliceY = sliceY, .sliceZ = sliceZ });
@@ -1496,7 +1496,7 @@ int main(const int argc, char** const argv)
 						ImVis::Plot3D("3D Ray-Marched Volume##VolShow3D", camVol, { .size = { halfW - 76.0f, avail.y }, .colormap = cmap, .showColorbar = true },
 									  [&](ImVis::Axes3D& ax)
 									  {
-										  ax.Title("VolShow — GPU Volume Render");
+										  ax.Title("VolShow - GPU Volume Render");
 										  ax.Labels("x", "y", "z");
 										  ax.VolShow(volView, { .domainX = { 0.0, heat3D.boxLen }, .domainY = { 0.0, heat3D.boxLen }, .domainZ = { 0.0, heat3D.boxLen },
 																.opacityScale = volOpacity, .numSteps = 96 });

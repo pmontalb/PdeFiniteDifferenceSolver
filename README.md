@@ -9,16 +9,16 @@ A modern C++20 finite-difference PDE solver library for **1D, 2D, and 3D** time-
 | 1D Inviscid Burgers: WENO5-Z vs Central2 | 2D Wave Equation: Concentric Gaussian Ring |
 | :---: | :---: |
 | ![1D Burgers WENO5-Z vs Central2](docs/images/burgers_1d_comparison.png) | ![2D Wave Gaussian Ring](docs/images/wave_2d.png) |
-| *Sharp shock capturing (`WENO5-Z`) vs dispersive Gibbs oscillations (`Central2`) with live $L_\infty$/$L_2$ difference.* | *2D Wave equation (`Velocity-Verlet` + `Central2`) rendered as a GPU heatmap with contours and 3D surface.* |
+| *Sharp shock capturing (`WENO5-Z`, blue) vs dispersive Gibbs oscillations (`Central2`, orange) with live L∞/L2 difference.* | *2D Wave equation (`Velocity-Verlet` + `Central2`) rendered as a GPU heatmap with contours and 3D surface.* |
 
 | 2D Advection-Diffusion: ADI Scheme Comparison | 3D Parabolic Heat: Orthogonal Slices & GPU Volume |
 | :---: | :---: |
 | ![2D Advection-Diffusion ADI Comparison](docs/images/advdiff_2d_comparison.png) | ![3D Parabolic Heat Slice3D and VolShow](docs/images/heat_3d.png) |
 | *Side-by-side `Hundsdorfer-Verwer ADI` vs `Douglas-Rachford ADI` with pointwise error heatmap.* | *3D Heat equation (`Douglas-Rachford ADI`) rendered with orthogonal `Slice3D` planes and ray-marched `VolShow`.* |
 
-### Live $\log_2$–$\log_2$ Convergence Order Analysis
+### Live Log2-Log2 Convergence Order Analysis
 ![Convergence Order Log2-Log2 Linear Regression](docs/images/convergence_order.png)
-*Built-in **Convergence Order** tab measuring empirical temporal and spatial convergence rates across all 1D, 2D, and 3D PDEs with OLS linear regression slope $p$ and $R^2$ fit.*
+*Built-in **Convergence Order** tab measuring empirical temporal and spatial convergence rates across all 1D, 2D, and 3D PDEs with OLS linear regression slope `p` and `R^2` fit.*
 
 ---
 
