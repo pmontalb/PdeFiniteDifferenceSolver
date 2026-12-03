@@ -11,6 +11,10 @@ if (PDE_USE_IMVIS AND TARGET ImVis)
 		NAME PdeViewer
 		SOURCES
 			PdeViewer/Main.cpp
+			PdeViewer/Dispatch1D.cpp
+			PdeViewer/Dispatch2D.cpp
+			PdeViewer/Dispatch3D.cpp
+			PdeViewer/ConvergenceStudy.cpp
 		DEPENDENCIES
 			PRIVATE PdeSolver ImVis
 	)

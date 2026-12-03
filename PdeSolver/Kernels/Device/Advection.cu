@@ -57,22 +57,22 @@ namespace pde::device::kernel
 			if constexpr (std::is_same_v<AdvSchemeT, Upwind1>)
 			{
 				const RealT u0 = line[i * stride];
-				if (vel >= 0)
+				const RealT speed = (FluxTypeT == AdvectionFluxType::Linear) ? vel : (vel * u0);
+				if (speed >= 0)
 				{
 					const RealT um1 = ReadStencil1D(line, idx - 1, n, stride, hLow, hHigh, lowBc, highBc);
-					return -vel * (u0 - um1) / hMinus;
+					return -(EvalFlux<RealT, FluxTypeT>(u0, vel) - EvalFlux<RealT, FluxTypeT>(um1, vel)) / hMinus;
 				}
 				const RealT up1 = ReadStencil1D(line, idx + 1, n, stride, hLow, hHigh, lowBc, highBc);
-				return -vel * (up1 - u0) / hPlus;
+				return -(EvalFlux<RealT, FluxTypeT>(up1, vel) - EvalFlux<RealT, FluxTypeT>(u0, vel)) / hPlus;
 			}
 			else if constexpr (std::is_same_v<AdvSchemeT, Central2>)
 			{
-				const RealT u0 = line[i * stride];
-				const RealT um1 = ReadStencil1D(line, idx - 1, n, stride, hLow, hHigh, lowBc, highBc);
-				const RealT up1 = ReadStencil1D(line, idx + 1, n, stride, hLow, hHigh, lowBc, highBc);
+				const RealT f0 = EvalFlux<RealT, FluxTypeT>(line[i * stride], vel);
+				const RealT fM = EvalFlux<RealT, FluxTypeT>(ReadStencil1D(line, idx - 1, n, stride, hLow, hHigh, lowBc, highBc), vel);
+				const RealT fP = EvalFlux<RealT, FluxTypeT>(ReadStencil1D(line, idx + 1, n, stride, hLow, hHigh, lowBc, highBc), vel);
 				const RealT sumH = hMinus + hPlus;
-				const RealT duDx = (hMinus / (hPlus * sumH)) * (up1 - u0) + (hPlus / (hMinus * sumH)) * (u0 - um1);
-				return -vel * duDx;
+				return -((hMinus / (hPlus * sumH)) * (fP - f0) + (hPlus / (hMinus * sumH)) * (f0 - fM));
 			}
 			else
 			{
@@ -232,8 +232,12 @@ namespace pde::device::kernel
 #define PDE_INST_ADV_FOR_REAL(RealT)                                                                              \
 	PDE_INST_ADV_SCHEME_123(RealT, Upwind1, AdvectionFluxType::Linear, false);                                    \
 	PDE_INST_ADV_SCHEME_123(RealT, Upwind1, AdvectionFluxType::Linear, true);                                     \
+	PDE_INST_ADV_SCHEME_123(RealT, Upwind1, AdvectionFluxType::Burgers, false);                                   \
+	PDE_INST_ADV_SCHEME_123(RealT, Upwind1, AdvectionFluxType::Burgers, true);                                    \
 	PDE_INST_ADV_SCHEME_123(RealT, Central2, AdvectionFluxType::Linear, false);                                   \
 	PDE_INST_ADV_SCHEME_123(RealT, Central2, AdvectionFluxType::Linear, true);                                    \
+	PDE_INST_ADV_SCHEME_123(RealT, Central2, AdvectionFluxType::Burgers, false);                                  \
+	PDE_INST_ADV_SCHEME_123(RealT, Central2, AdvectionFluxType::Burgers, true);                                   \
 	PDE_INST_ADV_SCHEME_123(RealT, MusclMinmod, AdvectionFluxType::Linear, false);                                \
 	PDE_INST_ADV_SCHEME_123(RealT, MusclMinmod, AdvectionFluxType::Linear, true);                                 \
 	PDE_INST_ADV_SCHEME_123(RealT, MusclVanLeer, AdvectionFluxType::Linear, false);                               \

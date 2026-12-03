@@ -39,32 +39,57 @@ namespace pde::host::kernel
 			return std::min({ RealT { 2 } * r, RealT { 0.5 } * (RealT { 1 } + r), RealT { 2 } });
 	}
 
-	// 1st-order upwind RHS: rhs = -a * du/dx (supports non-uniform spacings). uPadded has 1 ghost cell per side.
-	template<std::floating_point RealT, bool AccumulateT = false>
+	// 1st-order upwind RHS: rhs = -df(u)/dx (supports non-uniform spacings). uPadded has 1 ghost cell per side.
+	template<std::floating_point RealT, bool AccumulateT = false, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear>
 	LA_ALWAYS_INLINE void AdvectionUpwind1_1D(RealT* const __restrict rhs, const std::size_t strideOut, const RealT* const __restrict uPadded,
 											  const RealT* const __restrict spacings, const std::size_t n, const RealT velocity) noexcept
 	{
 		LA_ASSUME(rhs != nullptr && uPadded != nullptr && spacings != nullptr && n >= 2);
 		const RealT* const __restrict u = uPadded + 1;
 
-		if (velocity >= RealT { 0 })
+		if constexpr (FluxTypeT == AdvectionFluxType::Linear)
 		{
-			for (std::size_t i = 0; i < n; ++i)
+			if (velocity >= 0)
 			{
-				const RealT hMinus = (i == 0) ? spacings[0] : spacings[i - 1];
-				const RealT val = -velocity * (u[i] - u[i - 1]) / hMinus;
-				if constexpr (AccumulateT)
-					rhs[i * strideOut] += val;
-				else
-					rhs[i * strideOut] = val;
+				for (std::size_t i = 0; i < n; ++i)
+				{
+					const RealT hMinus = (i == 0) ? spacings[0] : spacings[i - 1];
+					const RealT val = -velocity * (u[i] - u[i - 1]) / hMinus;
+					if constexpr (AccumulateT)
+						rhs[i * strideOut] += val;
+					else
+						rhs[i * strideOut] = val;
+				}
+			}
+			else
+			{
+				for (std::size_t i = 0; i < n; ++i)
+				{
+					const RealT hPlus = (i + 1 == n) ? spacings[n - 2] : spacings[i];
+					const RealT val = -velocity * (u[i + 1] - u[i]) / hPlus;
+					if constexpr (AccumulateT)
+						rhs[i * strideOut] += val;
+					else
+						rhs[i * strideOut] = val;
+				}
 			}
 		}
 		else
 		{
 			for (std::size_t i = 0; i < n; ++i)
 			{
-				const RealT hPlus = (i + 1 == n) ? spacings[n - 2] : spacings[i];
-				const RealT val = -velocity * (u[i + 1] - u[i]) / hPlus;
+				const RealT speed = velocity * u[i];
+				RealT val = 0;
+				if (speed >= 0)
+				{
+					const RealT hMinus = (i == 0) ? spacings[0] : spacings[i - 1];
+					val = -(EvalFlux<RealT, FluxTypeT>(u[i], velocity) - EvalFlux<RealT, FluxTypeT>(u[i - 1], velocity)) / hMinus;
+				}
+				else
+				{
+					const RealT hPlus = (i + 1 == n) ? spacings[n - 2] : spacings[i];
+					val = -(EvalFlux<RealT, FluxTypeT>(u[i + 1], velocity) - EvalFlux<RealT, FluxTypeT>(u[i], velocity)) / hPlus;
+				}
 				if constexpr (AccumulateT)
 					rhs[i * strideOut] += val;
 				else
@@ -73,8 +98,8 @@ namespace pde::host::kernel
 		}
 	}
 
-	// 2nd-order central RHS: rhs = -a * du/dx (supports non-uniform spacings). uPadded has 1 ghost cell per side.
-	template<std::floating_point RealT, bool AccumulateT = false>
+	// 2nd-order central RHS: rhs = -df(u)/dx (supports non-uniform spacings). uPadded has 1 ghost cell per side.
+	template<std::floating_point RealT, bool AccumulateT = false, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear>
 	LA_ALWAYS_INLINE void AdvectionCentral2_1D(RealT* const __restrict rhs, const std::size_t strideOut, const RealT* const __restrict uPadded,
 											   const RealT* const __restrict spacings, const std::size_t n, const RealT velocity) noexcept
 	{
@@ -85,8 +110,11 @@ namespace pde::host::kernel
 		{
 			const RealT hMinus = (i == 0) ? spacings[0] : spacings[i - 1];
 			const RealT hPlus = (i + 1 == n) ? spacings[n - 2] : spacings[i];
-			const RealT duDx = (hMinus / (hPlus * (hMinus + hPlus))) * (u[i + 1] - u[i]) + (hPlus / (hMinus * (hMinus + hPlus))) * (u[i] - u[i - 1]);
-			const RealT val = -velocity * duDx;
+			const RealT fM = EvalFlux<RealT, FluxTypeT>(u[i - 1], velocity);
+			const RealT f0 = EvalFlux<RealT, FluxTypeT>(u[i], velocity);
+			const RealT fP = EvalFlux<RealT, FluxTypeT>(u[i + 1], velocity);
+			const RealT dfDx = (hMinus / (hPlus * (hMinus + hPlus))) * (fP - f0) + (hPlus / (hMinus * (hMinus + hPlus))) * (f0 - fM);
+			const RealT val = -dfDx;
 			if constexpr (AccumulateT)
 				rhs[i * strideOut] += val;
 			else

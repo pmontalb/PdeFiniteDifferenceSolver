@@ -33,13 +33,11 @@ namespace pde::host::kernel
 	{
 		if constexpr (std::is_same_v<AdvSchemeT, Upwind1>)
 		{
-			static_assert(FluxTypeT == AdvectionFluxType::Linear, "Upwind1 supports linear advection");
-			AdvectionUpwind1_1D<RealT, AccumulateT>(rhs, strideOut, uPadded, spacings.data(), n, velocity);
+			AdvectionUpwind1_1D<RealT, AccumulateT, FluxTypeT>(rhs, strideOut, uPadded, spacings.data(), n, velocity);
 		}
 		else if constexpr (std::is_same_v<AdvSchemeT, Central2>)
 		{
-			static_assert(FluxTypeT == AdvectionFluxType::Linear, "Central2 supports linear advection");
-			AdvectionCentral2_1D<RealT, AccumulateT>(rhs, strideOut, uPadded, spacings.data(), n, velocity);
+			AdvectionCentral2_1D<RealT, AccumulateT, FluxTypeT>(rhs, strideOut, uPadded, spacings.data(), n, velocity);
 		}
 		else if constexpr (isMusclScheme<AdvSchemeT>)
 		{

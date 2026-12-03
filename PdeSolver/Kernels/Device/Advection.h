@@ -50,8 +50,12 @@ namespace pde::device::kernel
 #define PDE_EXTERN_ADV_FOR_REAL(RealT)                                                                            \
 	PDE_EXTERN_ADV_SCHEME_123(RealT, Upwind1, AdvectionFluxType::Linear, false);                                  \
 	PDE_EXTERN_ADV_SCHEME_123(RealT, Upwind1, AdvectionFluxType::Linear, true);                                   \
+	PDE_EXTERN_ADV_SCHEME_123(RealT, Upwind1, AdvectionFluxType::Burgers, false);                                 \
+	PDE_EXTERN_ADV_SCHEME_123(RealT, Upwind1, AdvectionFluxType::Burgers, true);                                  \
 	PDE_EXTERN_ADV_SCHEME_123(RealT, Central2, AdvectionFluxType::Linear, false);                                 \
 	PDE_EXTERN_ADV_SCHEME_123(RealT, Central2, AdvectionFluxType::Linear, true);                                  \
+	PDE_EXTERN_ADV_SCHEME_123(RealT, Central2, AdvectionFluxType::Burgers, false);                                \
+	PDE_EXTERN_ADV_SCHEME_123(RealT, Central2, AdvectionFluxType::Burgers, true);                                 \
 	PDE_EXTERN_ADV_SCHEME_123(RealT, MusclMinmod, AdvectionFluxType::Linear, false);                              \
 	PDE_EXTERN_ADV_SCHEME_123(RealT, MusclMinmod, AdvectionFluxType::Linear, true);                               \
 	PDE_EXTERN_ADV_SCHEME_123(RealT, MusclVanLeer, AdvectionFluxType::Linear, false);                             \
