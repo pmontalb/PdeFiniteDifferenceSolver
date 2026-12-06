@@ -170,6 +170,9 @@ namespace viewer
 			case SpaceKind::Weno5Js: erased = MakeErasedPde<ProblemT, pde::Weno5Js>(prob); break;
 			case SpaceKind::Weno9Js: erased = MakeErasedPde<ProblemT, pde::Weno9Js>(prob); break;
 			case SpaceKind::Weno9Z: erased = MakeErasedPde<ProblemT, pde::Weno9Z>(prob); break;
+			case SpaceKind::Eno2: erased = MakeErasedPde<ProblemT, pde::Eno2>(prob); break;
+			case SpaceKind::Eno3: erased = MakeErasedPde<ProblemT, pde::Eno3>(prob); break;
+			case SpaceKind::Eno5: erased = MakeErasedPde<ProblemT, pde::Eno5>(prob); break;
 			case SpaceKind::Weno5Z:
 			default: erased = MakeErasedPde<ProblemT, pde::Weno5Z>(prob); break;
 		}

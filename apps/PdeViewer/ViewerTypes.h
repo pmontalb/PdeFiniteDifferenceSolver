@@ -51,7 +51,10 @@ namespace viewer
 		Weno9Js = 11,
 		Weno9Z = 12,
 		SplitWeno5Central2 = 13,
-		SplitMusclCentral2 = 14
+		SplitMusclCentral2 = 14,
+		Eno2 = 15,
+		Eno3 = 16,
+		Eno5 = 17
 	};
 
 	enum class TimeKind : std::size_t

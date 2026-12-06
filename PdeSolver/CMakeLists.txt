@@ -8,6 +8,7 @@ if (PDE_USE_CUDA)
 	add_library(PdeSolverCudaKernels STATIC
 			Kernels/Device/Diffusion.cu
 			Kernels/Device/Advection.cu
+			Kernels/Device/Eno.cu
 			Kernels/Device/Weno.cu
 	)
 	target_include_directories(PdeSolverCudaKernels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

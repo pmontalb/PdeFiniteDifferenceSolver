@@ -43,10 +43,13 @@ namespace viewer
 				case SpaceKind::Weno9Js:
 				case SpaceKind::Weno9Z: return 9.0;
 				case SpaceKind::Weno5Js:
-				case SpaceKind::Weno5Z: return 5.0;
+				case SpaceKind::Weno5Z:
+				case SpaceKind::Eno5: return 5.0;
 				case SpaceKind::Central4: return 4.0;
 				case SpaceKind::Weno3Js:
-				case SpaceKind::Weno3Z: return 3.0;
+				case SpaceKind::Weno3Z:
+				case SpaceKind::Eno3: return 3.0;
+				case SpaceKind::Eno2: return 2.0;
 				case SpaceKind::Upwind1: return 1.0;
 				default: return 2.0;
 			}

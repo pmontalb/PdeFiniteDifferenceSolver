@@ -9,6 +9,7 @@
 #include "Kernels/Host/Advection.h"
 #include "Kernels/Host/Boundary.h"
 #include "Kernels/Host/Diffusion.h"
+#include "Kernels/Host/Eno.h"
 #include "Kernels/Host/Weno.h"
 #include "Problems/AdvectionDiffusionPde.h"
 #include "Problems/AdvectionPde.h"

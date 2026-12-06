@@ -3,10 +3,12 @@
 #include "PdeSolver/Core/FieldTypes.h"
 #include "PdeSolver/Kernels/Device/Advection.h"
 #include "PdeSolver/Kernels/Device/Diffusion.h"
+#include "PdeSolver/Kernels/Device/Eno.h"
 #include "PdeSolver/Kernels/Device/Weno.h"
 #include "PdeSolver/Kernels/Host/Advection.h"
 #include "PdeSolver/Kernels/Host/Boundary.h"
 #include "PdeSolver/Kernels/Host/Diffusion.h"
+#include "PdeSolver/Kernels/Host/Eno.h"
 #include "PdeSolver/Kernels/Host/Weno.h"
 #include "PdeSolver/Problems/AdvectionDiffusionPde.h"
 #include "PdeSolver/Problems/AdvectionPde.h"
@@ -46,6 +48,10 @@ namespace pde::host::kernel
 		else if constexpr (isWenoScheme<AdvSchemeT>)
 		{
 			WenoFluxDerivative1D<RealT, AdvSchemeT::order, AdvSchemeT::weighting, FluxTypeT, AccumulateT>(rhs, strideOut, uPadded, n, spacings.front(), velocity);
+		}
+		else if constexpr (isEnoScheme<AdvSchemeT>)
+		{
+			EnoFluxDerivative1D<RealT, AdvSchemeT::order, FluxTypeT, AccumulateT>(rhs, strideOut, uPadded, n, spacings.front(), velocity);
 		}
 		else
 		{

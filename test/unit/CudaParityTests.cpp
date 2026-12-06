@@ -125,6 +125,9 @@ namespace
 		checkScheme.template operator()<pde::Weno5Js>();
 		checkScheme.template operator()<pde::Weno5Z>();
 		checkScheme.template operator()<pde::Weno9Z>();
+		checkScheme.template operator()<pde::Eno2>();
+		checkScheme.template operator()<pde::Eno3>();
+		checkScheme.template operator()<pde::Eno5>();
 	}
 
 	TEST(CudaParityTests, WaveVelocityVerletAndImplicit1DParity)

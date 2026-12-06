@@ -224,6 +224,59 @@ namespace
 		EXPECT_GT(MeasureRate(runBurgers(32), runBurgers(64)), 4.8);
 	}
 
+	TEST(SpaceKernelTests, Eno2Eno3Eno5ConvergenceOrderAndBurgers)
+	{
+		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr double vel = 1.25;
+		const auto bc = pde::BoundarySet1D<double>::Periodic();
+
+		const auto runEnoSmooth = [&]<std::size_t OrderT>(const std::size_t n, const double v) -> double
+		{
+			const auto grid = pde::Grid1D<double>::Uniform({ .min = 0.0, .max = 1.0, .count = n });
+			const auto& xs = grid.Coordinates(0);
+			const double h = grid.Spacings(0).front();
+			constexpr std::size_t ghost = OrderT;
+			std::vector<double> pad(n + 2 * ghost);
+			for (std::size_t i = 0; i < n + 2 * ghost; ++i)
+			{
+				const double x = xs.front() + (static_cast<double>(i) - static_cast<double>(ghost)) * h;
+				pad[i] = std::exp(x);
+			}
+			auto rhs = pde::MakeZeroField<provider>(grid);
+			pde::host::kernel::EnoFluxDerivative1D<double, OrderT>(rhs.Data(), 1, pad.data(), n, h, v);
+
+			double maxErr = 0.0;
+			for (std::size_t i = 0; i < n; ++i)
+				maxErr = std::max(maxErr, std::abs(rhs[i] - (-v * std::exp(xs[i]))));
+			return maxErr;
+		};
+
+		EXPECT_GT(MeasureRate(runEnoSmooth.template operator()<2>(64, vel), runEnoSmooth.template operator()<2>(128, vel)), 1.9);
+		EXPECT_GT(MeasureRate(runEnoSmooth.template operator()<3>(64, vel), runEnoSmooth.template operator()<3>(128, vel)), 2.9);
+		EXPECT_GT(MeasureRate(runEnoSmooth.template operator()<5>(32, vel), runEnoSmooth.template operator()<5>(64, vel)), 4.8);
+		EXPECT_GT(MeasureRate(runEnoSmooth.template operator()<3>(64, -vel), runEnoSmooth.template operator()<3>(128, -vel)), 2.9);
+
+		const auto runEnoBurgers = [&](const std::size_t n) -> double
+		{
+			const auto grid = pde::Grid1D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = n });
+			const auto u = pde::MakeField<provider>(grid, [](const double x) { return 1.5 + 0.5 * std::sin(twoPi * x); });
+			const auto exact = pde::MakeField<provider>(grid, [](const double x)
+														{
+															const double val = 1.5 + 0.5 * std::sin(twoPi * x);
+															const double duDx = 0.5 * twoPi * std::cos(twoPi * x);
+															return -val * duDx;
+														});
+			auto rhs = pde::MakeZeroField<provider>(grid);
+			const auto& hx = grid.Spacings(0);
+			std::vector<double> pad(n + 10);
+			pde::host::kernel::FillGhostCells1D<double, 5>(pad.data(), u.Data(), n, 1, hx.front(), hx.back(), bc.Low(0), bc.High(0));
+			pde::host::kernel::EnoFluxDerivative1D<double, 5, pde::AdvectionFluxType::Burgers>(rhs.Data(), 1, pad.data(), n, hx.front(), 1.0);
+			return pde::LInfError(rhs.View(), exact.View());
+		};
+
+		EXPECT_GT(MeasureRate(runEnoBurgers(32), runEnoBurgers(64)), 4.7);
+	}
+
 	TEST(SpaceKernelTests, SparseAssemblyMatchesMatrixFree1D2D3D)
 	{
 		constexpr auto provider = la::host::defaultHostProvider;
