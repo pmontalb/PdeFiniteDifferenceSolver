@@ -57,7 +57,7 @@ namespace pde
 	template<typename T>
 	inline constexpr bool isWaveTimeScheme = std::is_same_v<T, ExplicitEulerWave> || std::is_same_v<T, VelocityVerlet> || isNewmarkBetaScheme<T>;
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct WaveWorkspace
 	{
 		FieldStorageT<DimT, RealT, ProviderT> accel {};
@@ -79,7 +79,7 @@ namespace pde
 		}
 	};
 
-	template<typename TimeSchemeT, typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename TimeSchemeT, typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 		requires isWaveTimeScheme<TimeSchemeT>
 	inline void StepWave(auto&& uNext, auto&& vNext, const auto& uCurr, const auto& vCurr, const RealT dt, const WavePde<DimT, RealT, ProviderT>& problem,
 						 WaveWorkspace<DimT, RealT, ProviderT>& ws) noexcept

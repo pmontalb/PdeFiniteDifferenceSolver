@@ -12,7 +12,7 @@
 namespace
 {
 	constexpr double twoPi = 2.0 * std::numbers::pi_v<double>;
-	constexpr auto hostProvider = la::host::defaultHostProvider;
+	constexpr auto hostProvider = la::host::defaultHostDomain;
 
 	double MeasureRate(const double errCoarse, const double errFine)
 	{

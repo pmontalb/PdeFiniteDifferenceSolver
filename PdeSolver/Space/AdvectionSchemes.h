@@ -6,6 +6,12 @@
 
 namespace pde
 {
+	enum class AdvectionFluxType
+	{
+		Linear,
+		Burgers
+	};
+
 	struct Upwind1
 	{
 		static constexpr std::size_t order = 1;
@@ -75,6 +81,18 @@ namespace pde
 	using Weno9Js = WenoScheme<9, WenoWeighting::JiangShu>;
 	using Weno9Z = WenoScheme<9, WenoWeighting::Z>;
 
+	template<std::size_t OrderT>
+		requires (OrderT == 2 || OrderT == 3 || OrderT == 5)
+	struct EnoScheme
+	{
+		static constexpr std::size_t order = OrderT;
+		static constexpr std::size_t ghostCells = OrderT;
+	};
+
+	using Eno2 = EnoScheme<2>;
+	using Eno3 = EnoScheme<3>;
+	using Eno5 = EnoScheme<5>;
+
 	// Pairs an advection discretization with a diffusion discretization (e.g. Weno5Z + Central2 for IMEX).
 	template<typename AdvectionSchemeT, typename DiffusionSchemeT>
 	struct SplitSpaceScheme
@@ -108,4 +126,10 @@ namespace pde
 
 	template<FluxLimiter LimiterT>
 	inline constexpr bool isMusclScheme<MusclTvd<LimiterT>> = true;
+
+	template<typename SchemeT>
+	inline constexpr bool isEnoScheme = false;
+
+	template<std::size_t OrderT>
+	inline constexpr bool isEnoScheme<EnoScheme<OrderT>> = true;
 }	 // namespace pde

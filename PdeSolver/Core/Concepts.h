@@ -8,7 +8,7 @@
 
 namespace pde
 {
-	template<typename FieldT, std::size_t DimT, typename RealT, la::Provider ProviderT>
+	template<typename FieldT, std::size_t DimT, typename RealT, la::MemoryDomain ProviderT>
 	concept IsFieldFor =
 		std::floating_point<RealT> &&
 		(std::convertible_to<const std::remove_cvref_t<FieldT>&, ConstFieldViewT<DimT, RealT, ProviderT>> ||
@@ -16,7 +16,7 @@ namespace pde
 			 { field.View() } -> std::convertible_to<ConstFieldViewT<DimT, RealT, ProviderT>>;
 		 });
 
-	template<typename FieldT, std::size_t DimT, typename RealT, la::Provider ProviderT>
+	template<typename FieldT, std::size_t DimT, typename RealT, la::MemoryDomain ProviderT>
 	concept IsMutableFieldFor =
 		std::floating_point<RealT> &&
 		(std::convertible_to<std::remove_cvref_t<FieldT>&, MutableFieldViewT<DimT, RealT, ProviderT>> ||
@@ -28,7 +28,7 @@ namespace pde
 	concept IsPdeProblem = requires {
 		typename std::remove_cvref_t<ProblemT>::RealType;
 		{ std::remove_cvref_t<ProblemT>::dimensions } -> std::convertible_to<std::size_t>;
-		{ std::remove_cvref_t<ProblemT>::provider } -> std::convertible_to<la::Provider>;
+		{ std::remove_cvref_t<ProblemT>::provider } -> std::convertible_to<la::MemoryDomain>;
 		{ std::remove_cvref_t<ProblemT>::timeOrder } -> std::convertible_to<std::size_t>;
 	};
 

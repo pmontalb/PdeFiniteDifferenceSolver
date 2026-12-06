@@ -47,7 +47,7 @@ namespace pde
 		return static_cast<RealT>(1.0 - 1.0 / x);
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct AdiWorkspace
 	{
 		FieldStorageT<DimT, RealT, ProviderT> bufA {};
@@ -78,7 +78,7 @@ namespace pde
 	inline void ApplyDirectionalOperator(auto&& out, const auto& u, const Grid<DimT, RealT>& grid, const RealT velocity, const RealT diffusion,
 										 const BoundarySet<DimT, RealT>& bc, std::vector<RealT>& lineBuf) noexcept
 	{
-		constexpr la::Provider provider = std::remove_cvref_t<decltype(out)>::ProviderValue;
+		constexpr la::MemoryDomain provider = std::remove_cvref_t<decltype(out)>::DomainValue;
 		static_assert(la::OnHost<provider>(), "Host directional operator requires a host provider");
 		const auto& h = grid.Spacings(AxisT);
 		const std::size_t n = grid.Count(AxisT);
@@ -140,7 +140,7 @@ namespace pde
 	}
 
 	// Factored 1D axis solver for ADI sweeps along axis AxisT (handles both tridiagonal and periodic cyclic systems).
-	template<std::floating_point RealT, la::Provider ProviderT>
+	template<std::floating_point RealT, la::MemoryDomain ProviderT>
 	class AdiAxisSolver
 	{
 	public:
@@ -307,7 +307,7 @@ namespace pde
 
 	private:
 		TridiagonalOperator1D<RealT, ProviderT> _op {};
-		la::TridiagonalSolver<RealT, ProviderT> _tridiag {};
+		la::ThomasTridiagonalSolver<RealT, ProviderT> _tridiag {};
 		la::CyclicTridiagonalSolver<RealT, ProviderT> _cyclic {};
 	};
 
@@ -319,7 +319,7 @@ namespace pde
 		constexpr std::size_t dim = ProblemT::dimensions;
 		static_assert(dim == 2 || dim == 3, "ADI integrators require a 2D or 3D PDE problem");
 		using RealT = typename ProblemT::RealType;
-		constexpr la::Provider provider = ProblemT::provider;
+		constexpr la::MemoryDomain provider = ProblemT::provider;
 		using AdvScheme = typename SpaceSchemeTraits<SpaceSchemeT>::AdvectionScheme;
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		static_assert(std::is_same_v<DiffScheme, Central2>, "ADI integrators require Central2 diffusion");

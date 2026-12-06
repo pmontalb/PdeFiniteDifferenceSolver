@@ -168,7 +168,7 @@ namespace pde
 		return static_cast<RealT>(a);
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct ImplicitWorkspace
 	{
 		FieldStorageT<DimT, RealT, ProviderT> rhs {};
@@ -216,7 +216,7 @@ namespace pde
 	{
 		constexpr std::size_t dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
-		constexpr la::Provider provider = ProblemT::provider;
+		constexpr la::MemoryDomain provider = ProblemT::provider;
 		using AdvScheme = typename SpaceSchemeTraits<SpaceSchemeT>::AdvectionScheme;
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		static_assert(std::is_same_v<DiffScheme, Central2>, "Implicit integrators require Central2 diffusion discretization");

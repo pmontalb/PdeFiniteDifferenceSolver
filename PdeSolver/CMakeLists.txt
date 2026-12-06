@@ -14,6 +14,9 @@ if (PDE_USE_CUDA)
 	target_include_directories(PdeSolverCudaKernels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 	target_link_libraries(PdeSolverCudaKernels PUBLIC LinearAlgebra)
 	target_compile_definitions(PdeSolverCudaKernels PUBLIC PDE_USE_CUDA)
+	target_compile_definitions(PdeSolverCudaKernels PRIVATE
+			$<$<CONFIG:Debug>:_GLIBCXX_DEBUG _GLIBCXX_DEBUG_PEDANTIC>
+	)
 	set_target_properties(PdeSolverCudaKernels PROPERTIES
 			CUDA_STANDARD 20
 			CUDA_STANDARD_REQUIRED ON

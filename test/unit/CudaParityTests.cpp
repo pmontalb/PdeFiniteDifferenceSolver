@@ -1,5 +1,9 @@
 #include <PdeSolver/PdeSolver.h>
 
+#ifdef PDE_USE_CUDA
+	#include <cuda_runtime.h>
+#endif
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -12,8 +16,42 @@
 namespace
 {
 	constexpr double twoPi = 2.0 * std::numbers::pi_v<double>;
-	constexpr auto hostProvider = la::host::defaultHostProvider;
-	constexpr auto gpuProvider = la::Provider::Cuda;
+	constexpr auto hostProvider = la::host::defaultHostDomain;
+	constexpr auto gpuProvider = la::MemoryDomain::Device;
+
+	template<typename RealT>
+	[[nodiscard]] la::Vector<RealT, hostProvider> CopyVecToHost(const la::Vector<RealT, gpuProvider>& dev)
+	{
+		la::Vector<RealT, hostProvider> host(dev.Size());
+		EXPECT_EQ(cudaMemcpy(host.Data(), dev.Data(), dev.Size() * sizeof(RealT), cudaMemcpyDeviceToHost), cudaSuccess);
+		return host;
+	}
+
+	template<typename RealT>
+	[[nodiscard]] la::Matrix<RealT, hostProvider> CopyMatToHost(const la::Matrix<RealT, gpuProvider>& dev)
+	{
+		la::Matrix<RealT, hostProvider> host(dev.Rows(), dev.Cols());
+		EXPECT_EQ(cudaMemcpy2D(host.Data(), host.LeadingDimension() * sizeof(RealT), dev.Data(), dev.LeadingDimension() * sizeof(RealT),
+							 dev.Rows() * sizeof(RealT), dev.Cols(), cudaMemcpyDeviceToHost),
+				  cudaSuccess);
+		return host;
+	}
+
+	template<typename RealT>
+	[[nodiscard]] la::Tensor<RealT, hostProvider, la::TensorLayout::RowColSlice> CopyTenToHost(
+		const la::Tensor<RealT, gpuProvider, la::TensorLayout::RowColSlice>& dev)
+	{
+		la::Tensor<RealT, hostProvider, la::TensorLayout::RowColSlice> host(dev.Rows(), dev.Cols(), dev.Slices());
+		for (std::size_t s = 0; s < dev.Slices(); ++s)
+		{
+			auto hSlice = host.Slice(s);
+			const auto dSlice = dev.Slice(s);
+			EXPECT_EQ(cudaMemcpy2D(hSlice.Data(), hSlice.LeadingDimension() * sizeof(RealT), dSlice.Data(),
+								 dSlice.LeadingDimension() * sizeof(RealT), dev.Rows() * sizeof(RealT), dev.Cols(), cudaMemcpyDeviceToHost),
+					  cudaSuccess);
+		}
+		return host;
+	}
 
 	TEST(CudaParityTests, DiffusionNonUniform1DAnd2DAnd3D)
 	{
@@ -37,13 +75,13 @@ namespace
 			auto uHost = pde::MakeField<hostProvider>(grid, [](const double x) { return 1.0 + x + 0.3 * std::sin(std::numbers::pi_v<double> * x); });
 			auto uGpu = pde::MakeField<gpuProvider>(grid, [](const double x) { return 1.0 + x + 0.3 * std::sin(std::numbers::pi_v<double> * x); });
 
-			const auto timeGrid = pde::TimeGrid<double>::Uniform(0.0, 0.01, 20);
+			const auto timeGrid = pde::TimeGrid<double>::Uniform(0.0, 0.01, 200);
 			pde::Solver<decltype(hostProb), pde::Central2, pde::Rk4> hostSolver(hostProb);
 			pde::Solver<decltype(gpuProb), pde::Central2, pde::Rk4> gpuSolver(gpuProb);
 			hostSolver.Advance(uHost, timeGrid);
 			gpuSolver.Advance(uGpu, timeGrid);
 
-			la::Vector<double, hostProvider> uGpuHost(uGpu);
+			auto uGpuHost = CopyVecToHost(uGpu);
 			EXPECT_LT(pde::LInfError(uHost.View(), uGpuHost.View()), 1e-12);
 		}
 
@@ -65,7 +103,7 @@ namespace
 			hostSolver.Advance(uHost, timeGrid);
 			gpuSolver.Advance(uGpu, timeGrid);
 
-			la::Matrix<float, hostProvider> uGpuHost(uGpu);
+			auto uGpuHost = CopyMatToHost(uGpu);
 			EXPECT_LT(pde::LInfError(pde::AsConstFlatVectorView<2, float, hostProvider>(uHost),
 									 pde::AsConstFlatVectorView<2, float, hostProvider>(uGpuHost)),
 					  1e-5f);
@@ -89,7 +127,7 @@ namespace
 			hostSolver.Advance(uHost, timeGrid);
 			gpuSolver.Advance(uGpu, timeGrid);
 
-			la::Tensor<double, hostProvider, la::TensorLayout::RowColSlice> uGpuHost(uGpu);
+			auto uGpuHost = CopyTenToHost(uGpu);
 			EXPECT_LT(pde::LInfError(pde::AsConstFlatVectorView<3, double, hostProvider>(uHost),
 									 pde::AsConstFlatVectorView<3, double, hostProvider>(uGpuHost)),
 					  1e-12);
@@ -114,7 +152,7 @@ namespace
 			hostSolver.Advance(uHost, timeGrid);
 			gpuSolver.Advance(uGpu, timeGrid);
 
-			la::Vector<double, hostProvider> uGpuHost(uGpu);
+			auto uGpuHost = CopyVecToHost(uGpu);
 			EXPECT_LT(pde::LInfError(uHost.View(), uGpuHost.View()), 1e-12);
 		};
 
@@ -151,7 +189,7 @@ namespace
 			hostSolver.Advance(uHost, vHost, timeGrid);
 			gpuSolver.Advance(uGpu, vGpu, timeGrid);
 
-			la::Vector<double, hostProvider> uGpuHost(uGpu);
+			auto uGpuHost = CopyVecToHost(uGpu);
 			EXPECT_LT(pde::LInfError(uHost.View(), uGpuHost.View()), 1e-12);
 		}
 
@@ -169,7 +207,7 @@ namespace
 			hostSolver.Advance(uHost, timeGrid);
 			gpuSolver.Advance(uGpu, timeGrid);
 
-			la::Vector<double, hostProvider> uGpuHost(uGpu);
+			auto uGpuHost = CopyVecToHost(uGpu);
 			EXPECT_LT(pde::LInfError(uHost.View(), uGpuHost.View()), 1e-12);
 		}
 	}

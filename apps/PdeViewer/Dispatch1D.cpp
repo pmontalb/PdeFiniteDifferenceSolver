@@ -42,20 +42,19 @@ namespace viewer
 
 	std::vector<OptionItem> ValidTimeOptions(const PdeKind pdeKind, const SpaceKind spaceKind, const std::size_t dim)
 	{
+		std::vector<OptionItem> opts {};
 		if (pdeKind == PdeKind::Wave)
 		{
-			std::vector<OptionItem> opts {
+			opts = {
 				{ "Velocity-Verlet (Symplectic)", static_cast<std::size_t>(TimeKind::VelocityVerlet) },
 				{ "Explicit Euler Wave", static_cast<std::size_t>(TimeKind::ExplicitEulerWave) }
 			};
 			if (spaceKind == SpaceKind::Central2)
 				opts.push_back({ "Newmark-Beta (Implicit)", static_cast<std::size_t>(TimeKind::NewmarkBeta) });
-			return opts;
 		}
-
-		if (pdeKind == PdeKind::LinearAdvection || pdeKind == PdeKind::Burgers)
+		else if (pdeKind == PdeKind::LinearAdvection || pdeKind == PdeKind::Burgers)
 		{
-			return {
+			opts = {
 				{ "SSP-RK3 (Shu-Osher)", static_cast<std::size_t>(TimeKind::SspRk3) },
 				{ "RKF45 (Adaptive 4/5)", static_cast<std::size_t>(TimeKind::Rkf45) },
 				{ "RK4", static_cast<std::size_t>(TimeKind::Rk4) },
@@ -73,10 +72,9 @@ namespace viewer
 				{ "Lax-Friedrichs (Space-Time)", static_cast<std::size_t>(TimeKind::LaxFriedrichs) }
 			};
 		}
-
-		if (pdeKind == PdeKind::AdvectionDiffusion && (spaceKind == SpaceKind::SplitWeno5Central2 || spaceKind == SpaceKind::SplitMusclCentral2))
+		else if (pdeKind == PdeKind::AdvectionDiffusion && (spaceKind == SpaceKind::SplitWeno5Central2 || spaceKind == SpaceKind::SplitMusclCentral2))
 		{
-			return {
+			opts = {
 				{ "IMEX-ARK2 (ARS 2,2,2)", static_cast<std::size_t>(TimeKind::ImexArk2) },
 				{ "IMEX-SBDF2", static_cast<std::size_t>(TimeKind::ImexSbdf2) },
 				{ "SSP-RK3 (Explicit)", static_cast<std::size_t>(TimeKind::SspRk3) },
@@ -84,47 +82,48 @@ namespace viewer
 				{ "Adams-Bashforth 3", static_cast<std::size_t>(TimeKind::AdamsBashforth3) }
 			};
 		}
-
-		std::vector<OptionItem> opts {};
-		if (spaceKind == SpaceKind::Central2 || spaceKind == SpaceKind::Upwind1)
+		else
 		{
-			if (dim == 2)
+			if (spaceKind == SpaceKind::Central2 || spaceKind == SpaceKind::Upwind1)
 			{
-				opts.push_back({ "Peaceman-Rachford ADI", static_cast<std::size_t>(TimeKind::PeacemanRachfordAdi) });
-				opts.push_back({ "Douglas-Rachford ADI", static_cast<std::size_t>(TimeKind::DouglasRachfordAdi) });
-				opts.push_back({ "Hundsdorfer-Verwer ADI", static_cast<std::size_t>(TimeKind::HundsdorferVerwerAdi) });
+				if (dim == 2)
+				{
+					opts.push_back({ "Peaceman-Rachford ADI", static_cast<std::size_t>(TimeKind::PeacemanRachfordAdi) });
+					opts.push_back({ "Douglas-Rachford ADI", static_cast<std::size_t>(TimeKind::DouglasRachfordAdi) });
+					opts.push_back({ "Hundsdorfer-Verwer ADI", static_cast<std::size_t>(TimeKind::HundsdorferVerwerAdi) });
+				}
+				opts.push_back({ "TR-BDF2", static_cast<std::size_t>(TimeKind::TrBdf2) });
+				opts.push_back({ "IM-BDF2", static_cast<std::size_t>(TimeKind::ImBdf2) });
+				opts.push_back({ "TR-TR-BDF3 (3rd order)", static_cast<std::size_t>(TimeKind::TrTrBdf3) });
+				opts.push_back({ "IM-IM-BDF3 (3rd order)", static_cast<std::size_t>(TimeKind::ImImBdf3) });
+				opts.push_back({ "SDIRK3(2) (Stiff Adaptive)", static_cast<std::size_t>(TimeKind::Sdirk32Adaptive) });
+				opts.push_back({ "Gauss-Legendre 4 (Implicit)", static_cast<std::size_t>(TimeKind::RungeKuttaGaussLegendre4) });
+				opts.push_back({ "Adams-Moulton 2 (CN)", static_cast<std::size_t>(TimeKind::AdamsMoulton2) });
+				opts.push_back({ "Adams-Moulton 3", static_cast<std::size_t>(TimeKind::AdamsMoulton3) });
+				opts.push_back({ "Adams-Moulton 4", static_cast<std::size_t>(TimeKind::AdamsMoulton4) });
+				opts.push_back({ "Richardson Extrap. 2", static_cast<std::size_t>(TimeKind::RichardsonExtrapolation2) });
+				opts.push_back({ "Richardson Extrap. 3", static_cast<std::size_t>(TimeKind::RichardsonExtrapolation3) });
+				opts.push_back({ "Crank-Nicolson (TR)", static_cast<std::size_t>(TimeKind::CrankNicolson) });
+				opts.push_back({ "Implicit Midpoint", static_cast<std::size_t>(TimeKind::ImplicitMidpoint) });
+				opts.push_back({ "BDF2", static_cast<std::size_t>(TimeKind::Bdf2) });
+				opts.push_back({ "Implicit Euler", static_cast<std::size_t>(TimeKind::ImplicitEuler) });
+				if (pdeKind == PdeKind::AdvectionDiffusion)
+				{
+					opts.push_back({ "IMEX-ARK2", static_cast<std::size_t>(TimeKind::ImexArk2) });
+					opts.push_back({ "IMEX-SBDF2", static_cast<std::size_t>(TimeKind::ImexSbdf2) });
+				}
 			}
-			opts.push_back({ "TR-BDF2", static_cast<std::size_t>(TimeKind::TrBdf2) });
-			opts.push_back({ "IM-BDF2", static_cast<std::size_t>(TimeKind::ImBdf2) });
-			opts.push_back({ "TR-TR-BDF3 (3rd order)", static_cast<std::size_t>(TimeKind::TrTrBdf3) });
-			opts.push_back({ "IM-IM-BDF3 (3rd order)", static_cast<std::size_t>(TimeKind::ImImBdf3) });
-			opts.push_back({ "SDIRK3(2) (Stiff Adaptive)", static_cast<std::size_t>(TimeKind::Sdirk32Adaptive) });
-			opts.push_back({ "Gauss-Legendre 4 (Implicit)", static_cast<std::size_t>(TimeKind::RungeKuttaGaussLegendre4) });
-			opts.push_back({ "Adams-Moulton 2 (CN)", static_cast<std::size_t>(TimeKind::AdamsMoulton2) });
-			opts.push_back({ "Adams-Moulton 3", static_cast<std::size_t>(TimeKind::AdamsMoulton3) });
-			opts.push_back({ "Adams-Moulton 4", static_cast<std::size_t>(TimeKind::AdamsMoulton4) });
-			opts.push_back({ "Richardson Extrap. 2", static_cast<std::size_t>(TimeKind::RichardsonExtrapolation2) });
-			opts.push_back({ "Richardson Extrap. 3", static_cast<std::size_t>(TimeKind::RichardsonExtrapolation3) });
-			opts.push_back({ "Crank-Nicolson (TR)", static_cast<std::size_t>(TimeKind::CrankNicolson) });
-			opts.push_back({ "Implicit Midpoint", static_cast<std::size_t>(TimeKind::ImplicitMidpoint) });
-			opts.push_back({ "BDF2", static_cast<std::size_t>(TimeKind::Bdf2) });
-			opts.push_back({ "Implicit Euler", static_cast<std::size_t>(TimeKind::ImplicitEuler) });
-			if (pdeKind == PdeKind::AdvectionDiffusion)
-			{
-				opts.push_back({ "IMEX-ARK2", static_cast<std::size_t>(TimeKind::ImexArk2) });
-				opts.push_back({ "IMEX-SBDF2", static_cast<std::size_t>(TimeKind::ImexSbdf2) });
-			}
+			opts.push_back({ "RKF45 (Adaptive 4/5)", static_cast<std::size_t>(TimeKind::Rkf45) });
+			opts.push_back({ "RK4 (Explicit)", static_cast<std::size_t>(TimeKind::Rk4) });
+			opts.push_back({ "RK4 (3/8 Rule)", static_cast<std::size_t>(TimeKind::RungeKuttaThreeEight) });
+			opts.push_back({ "SSP-RK3 (Explicit)", static_cast<std::size_t>(TimeKind::SspRk3) });
+			opts.push_back({ "RK2 (Explicit)", static_cast<std::size_t>(TimeKind::Rk2) });
+			opts.push_back({ "RK2 (Ralston)", static_cast<std::size_t>(TimeKind::RungeKuttaRalston) });
+			opts.push_back({ "Adams-Bashforth 2", static_cast<std::size_t>(TimeKind::AdamsBashforth2) });
+			opts.push_back({ "Adams-Bashforth 3", static_cast<std::size_t>(TimeKind::AdamsBashforth3) });
+			opts.push_back({ "Adams-Bashforth 4", static_cast<std::size_t>(TimeKind::AdamsBashforth4) });
+			opts.push_back({ "Explicit Euler", static_cast<std::size_t>(TimeKind::ExplicitEuler) });
 		}
-		opts.push_back({ "RKF45 (Adaptive 4/5)", static_cast<std::size_t>(TimeKind::Rkf45) });
-		opts.push_back({ "RK4 (Explicit)", static_cast<std::size_t>(TimeKind::Rk4) });
-		opts.push_back({ "RK4 (3/8 Rule)", static_cast<std::size_t>(TimeKind::RungeKuttaThreeEight) });
-		opts.push_back({ "SSP-RK3 (Explicit)", static_cast<std::size_t>(TimeKind::SspRk3) });
-		opts.push_back({ "RK2 (Explicit)", static_cast<std::size_t>(TimeKind::Rk2) });
-		opts.push_back({ "RK2 (Ralston)", static_cast<std::size_t>(TimeKind::RungeKuttaRalston) });
-		opts.push_back({ "Adams-Bashforth 2", static_cast<std::size_t>(TimeKind::AdamsBashforth2) });
-		opts.push_back({ "Adams-Bashforth 3", static_cast<std::size_t>(TimeKind::AdamsBashforth3) });
-		opts.push_back({ "Adams-Bashforth 4", static_cast<std::size_t>(TimeKind::AdamsBashforth4) });
-		opts.push_back({ "Explicit Euler", static_cast<std::size_t>(TimeKind::ExplicitEuler) });
 		return opts;
 	}
 

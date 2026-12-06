@@ -15,7 +15,7 @@ namespace
 
 	TEST(SpaceKernelTests, DiffusionCentral2And4Order1D)
 	{
-		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr auto provider = la::host::defaultHostDomain;
 		constexpr double coeff = 1.5;
 		const auto bc = pde::BoundarySet1D<double>::Periodic();
 
@@ -49,7 +49,7 @@ namespace
 
 	TEST(SpaceKernelTests, Diffusion2DAnd3DOrder)
 	{
-		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr auto provider = la::host::defaultHostDomain;
 		constexpr double coeff = 0.7;
 
 		// 2D 4th-order periodic Laplacian
@@ -98,7 +98,7 @@ namespace
 
 	TEST(SpaceKernelTests, AdvectionUpwindCentralAndMusclOrder1D)
 	{
-		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr auto provider = la::host::defaultHostDomain;
 		constexpr double vel = 1.3;
 		const auto bc = pde::BoundarySet1D<double>::Periodic();
 
@@ -138,7 +138,7 @@ namespace
 
 	TEST(SpaceKernelTests, Weno3Weno5Weno9ConvergenceOrderJsAndZ)
 	{
-		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr auto provider = la::host::defaultHostDomain;
 		constexpr double vel = 1.25;
 		const auto bc = pde::BoundarySet1D<double>::Periodic();
 
@@ -200,7 +200,7 @@ namespace
 
 	TEST(SpaceKernelTests, Weno5BurgersFluxDerivativeOrder)
 	{
-		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr auto provider = la::host::defaultHostDomain;
 		const auto bc = pde::BoundarySet1D<double>::Periodic();
 
 		const auto runBurgers = [&](const std::size_t n) -> double
@@ -226,7 +226,7 @@ namespace
 
 	TEST(SpaceKernelTests, Eno2Eno3Eno5ConvergenceOrderAndBurgers)
 	{
-		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr auto provider = la::host::defaultHostDomain;
 		constexpr double vel = 1.25;
 		const auto bc = pde::BoundarySet1D<double>::Periodic();
 
@@ -279,7 +279,7 @@ namespace
 
 	TEST(SpaceKernelTests, SparseAssemblyMatchesMatrixFree1D2D3D)
 	{
-		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr auto provider = la::host::defaultHostDomain;
 
 		// 1D Periodic Advection-Diffusion: Tridiagonal + corners vs matrix-free
 		{

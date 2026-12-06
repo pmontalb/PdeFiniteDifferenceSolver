@@ -36,7 +36,7 @@ namespace pde
 	template<typename T>
 	inline constexpr bool isSpaceTimeScheme = std::is_same_v<T, LaxFriedrichs> || std::is_same_v<T, LaxWendroff> || std::is_same_v<T, MacCormack>;
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct SpaceTimeWorkspace
 	{
 		FieldStorageT<DimT, RealT, ProviderT> scratch {};
@@ -120,7 +120,7 @@ namespace pde
 	}	 // namespace host::kernel
 
 	// Dimensionally split (Strang for 2nd order, Lie for 1st order) space-time step for 1D/2D/3D AdvectionPde.
-	template<typename TimeSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT, AdvectionFluxType FluxTypeT>
+	template<typename TimeSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT, AdvectionFluxType FluxTypeT>
 		requires isSpaceTimeScheme<TimeSchemeT>
 	inline void StepSpaceTime(auto&& uNext, const auto& uCurr, const RealT dt, const AdvectionPde<DimT, RealT, ProviderT, FluxTypeT>& problem,
 							  SpaceTimeWorkspace<DimT, RealT, ProviderT>& ws) noexcept

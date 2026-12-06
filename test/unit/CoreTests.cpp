@@ -95,7 +95,7 @@ namespace
 	TYPED_TEST(CoreTypedTests, FieldFactoriesAndDiagnostics)
 	{
 		using Real = TypeParam;
-		constexpr auto provider = la::host::defaultHostProvider;
+		constexpr auto provider = la::host::defaultHostDomain;
 		constexpr Real tol = TestTol<Real>();
 
 		const auto g1 = pde::Grid1D<Real>::Uniform({ .min = Real { 0 }, .max = Real { 1 }, .count = 11 });

@@ -4,6 +4,10 @@
 
 #include <LinearAlgebra.h>
 
+#ifdef PDE_USE_CUDA
+	#include <cuda_runtime.h>
+#endif
+
 #include <cassert>
 #include <concepts>
 #include <cstddef>
@@ -12,10 +16,10 @@
 
 namespace pde
 {
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct FieldTraits;
 
-	template<std::floating_point RealT, la::Provider ProviderT>
+	template<std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct FieldTraits<1, RealT, ProviderT>
 	{
 		using StorageType = la::Vector<RealT, ProviderT>;
@@ -23,7 +27,7 @@ namespace pde
 		using ConstViewType = decltype(std::declval<const StorageType&>().View());
 	};
 
-	template<std::floating_point RealT, la::Provider ProviderT>
+	template<std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct FieldTraits<2, RealT, ProviderT>
 	{
 		using StorageType = la::Matrix<RealT, ProviderT>;
@@ -31,7 +35,7 @@ namespace pde
 		using ConstViewType = decltype(std::declval<const StorageType&>().View());
 	};
 
-	template<std::floating_point RealT, la::Provider ProviderT>
+	template<std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct FieldTraits<3, RealT, ProviderT>
 	{
 		using StorageType = la::Tensor<RealT, ProviderT, la::TensorLayout::RowColSlice>;
@@ -39,34 +43,34 @@ namespace pde
 		using ConstViewType = decltype(std::declval<const StorageType&>().View());
 	};
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT = la::defaultProvider>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
 	using FieldStorageT = typename FieldTraits<DimT, RealT, ProviderT>::StorageType;
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT = la::defaultProvider>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
 	using MutableFieldViewT = typename FieldTraits<DimT, RealT, ProviderT>::MutableViewType;
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT = la::defaultProvider>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
 	using ConstFieldViewT = typename FieldTraits<DimT, RealT, ProviderT>::ConstViewType;
 
-	template<la::Provider ProviderT = la::defaultProvider, std::floating_point RealT>
+	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT>
 	[[nodiscard]] FieldStorageT<1, RealT, ProviderT> MakeZeroField(const Grid1D<RealT>& grid) noexcept
 	{
 		return FieldStorageT<1, RealT, ProviderT>(grid.Count(0), RealT { 0 });
 	}
 
-	template<la::Provider ProviderT = la::defaultProvider, std::floating_point RealT>
+	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT>
 	[[nodiscard]] FieldStorageT<2, RealT, ProviderT> MakeZeroField(const Grid2D<RealT>& grid) noexcept
 	{
 		return FieldStorageT<2, RealT, ProviderT>(grid.Count(0), grid.Count(1), RealT { 0 });
 	}
 
-	template<la::Provider ProviderT = la::defaultProvider, std::floating_point RealT>
+	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT>
 	[[nodiscard]] FieldStorageT<3, RealT, ProviderT> MakeZeroField(const Grid3D<RealT>& grid) noexcept
 	{
 		return FieldStorageT<3, RealT, ProviderT>(grid.Count(0), grid.Count(1), grid.Count(2), RealT { 0 });
 	}
 
-	template<la::Provider ProviderT = la::defaultProvider, std::floating_point RealT, typename FuncT>
+	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT, typename FuncT>
 		requires std::invocable<FuncT, RealT>
 	void FillField(MutableFieldViewT<1, RealT, ProviderT> field, const Grid1D<RealT>& grid, FuncT&& func) noexcept
 	{
@@ -80,14 +84,16 @@ namespace pde
 		}
 		else
 		{
-			la::Vector<RealT, la::host::defaultHostProvider> hostBuf(xs.size());
+#ifdef PDE_USE_CUDA
+			la::Vector<RealT, la::host::defaultHostDomain> hostBuf(xs.size());
 			for (std::size_t i = 0; i < xs.size(); ++i)
 				hostBuf[i] = static_cast<RealT>(func(xs[i]));
-			field.CopyFrom(hostBuf);
+			(void)cudaMemcpy(field.Data(), hostBuf.Data(), xs.size() * sizeof(RealT), cudaMemcpyHostToDevice);
+#endif
 		}
 	}
 
-	template<la::Provider ProviderT = la::defaultProvider, std::floating_point RealT, typename FuncT>
+	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT, typename FuncT>
 		requires std::invocable<FuncT, RealT, RealT>
 	void FillField(MutableFieldViewT<2, RealT, ProviderT> field, const Grid2D<RealT>& grid, FuncT&& func) noexcept
 	{
@@ -103,15 +109,18 @@ namespace pde
 		}
 		else
 		{
-			la::Matrix<RealT, la::host::defaultHostProvider> hostBuf(xs.size(), ys.size());
+#ifdef PDE_USE_CUDA
+			la::Matrix<RealT, la::host::defaultHostDomain> hostBuf(xs.size(), ys.size());
 			for (std::size_t j = 0; j < ys.size(); ++j)
 				for (std::size_t i = 0; i < xs.size(); ++i)
 					hostBuf(i, j) = static_cast<RealT>(func(xs[i], ys[j]));
-			field.CopyFrom(hostBuf);
+			(void)cudaMemcpy2D(field.Data(), field.LeadingDimension() * sizeof(RealT), hostBuf.Data(), hostBuf.LeadingDimension() * sizeof(RealT),
+							   xs.size() * sizeof(RealT), ys.size(), cudaMemcpyHostToDevice);
+#endif
 		}
 	}
 
-	template<la::Provider ProviderT = la::defaultProvider, std::floating_point RealT, typename FuncT>
+	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT, typename FuncT>
 		requires std::invocable<FuncT, RealT, RealT, RealT>
 	void FillField(MutableFieldViewT<3, RealT, ProviderT> field, const Grid3D<RealT>& grid, FuncT&& func) noexcept
 	{
@@ -129,16 +138,24 @@ namespace pde
 		}
 		else
 		{
-			la::Tensor<RealT, la::host::defaultHostProvider, la::TensorLayout::RowColSlice> hostBuf(xs.size(), ys.size(), zs.size());
+#ifdef PDE_USE_CUDA
+			la::Tensor<RealT, la::host::defaultHostDomain, la::TensorLayout::RowColSlice> hostBuf(xs.size(), ys.size(), zs.size());
 			for (std::size_t k = 0; k < zs.size(); ++k)
 				for (std::size_t j = 0; j < ys.size(); ++j)
 					for (std::size_t i = 0; i < xs.size(); ++i)
 						hostBuf(i, j, k) = static_cast<RealT>(func(xs[i], ys[j], zs[k]));
-			field.CopyFrom(hostBuf);
+			for (std::size_t k = 0; k < zs.size(); ++k)
+			{
+				auto dSlice = field.Slice(k);
+				const auto hSlice = hostBuf.Slice(k);
+				(void)cudaMemcpy2D(dSlice.Data(), dSlice.LeadingDimension() * sizeof(RealT), hSlice.Data(), hSlice.LeadingDimension() * sizeof(RealT),
+								   xs.size() * sizeof(RealT), ys.size(), cudaMemcpyHostToDevice);
+			}
+#endif
 		}
 	}
 
-	template<la::Provider ProviderT = la::defaultProvider, std::size_t DimT, std::floating_point RealT, typename FuncT>
+	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::size_t DimT, std::floating_point RealT, typename FuncT>
 	[[nodiscard]] FieldStorageT<DimT, RealT, ProviderT> MakeField(const Grid<DimT, RealT>& grid, FuncT&& func) noexcept
 	{
 		auto field = MakeZeroField<ProviderT>(grid);
@@ -146,7 +163,7 @@ namespace pde
 		return field;
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT, typename FieldT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT, typename FieldT>
 	[[nodiscard]] constexpr MutableFieldViewT<DimT, RealT, ProviderT> AsMutableView(FieldT& field) noexcept
 	{
 		if constexpr (std::is_same_v<std::remove_cvref_t<FieldT>, MutableFieldViewT<DimT, RealT, ProviderT>>)
@@ -155,7 +172,7 @@ namespace pde
 			return field.View();
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT, typename FieldT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT, typename FieldT>
 	[[nodiscard]] constexpr ConstFieldViewT<DimT, RealT, ProviderT> AsConstView(const FieldT& field) noexcept
 	{
 		if constexpr (std::is_same_v<std::remove_cvref_t<FieldT>, ConstFieldViewT<DimT, RealT, ProviderT>>)
@@ -166,7 +183,7 @@ namespace pde
 			return field.View();
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	[[nodiscard]] constexpr la::VectorView<RealT, ProviderT, la::Dynamic, 1> AsFlatVectorView(auto&& field) noexcept
 	{
 		if constexpr (DimT == 1)
@@ -185,7 +202,7 @@ namespace pde
 		}
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	[[nodiscard]] constexpr la::VectorView<const RealT, ProviderT, la::Dynamic, 1> AsConstFlatVectorView(const auto& field) noexcept
 	{
 		if constexpr (DimT == 1)

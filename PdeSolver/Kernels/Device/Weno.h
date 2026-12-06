@@ -2,7 +2,6 @@
 
 #include "PdeSolver/Core/BoundaryCondition.h"
 #include "PdeSolver/Core/Grid.h"
-#include "PdeSolver/Problems/AdvectionPde.h"
 #include "PdeSolver/Space/AdvectionSchemes.h"
 
 #include <Utilities/Assert.h>

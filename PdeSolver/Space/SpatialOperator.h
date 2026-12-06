@@ -19,6 +19,10 @@
 
 #include <LinearAlgebra.h>
 
+#ifdef PDE_USE_CUDA
+	#include <cuda_runtime.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -156,7 +160,7 @@ namespace pde::host::kernel
 namespace pde
 {
 	// Reusable spatial scratch: host line buffer on CPU, once-uploaded device grid spacings on GPU (zero per-step H2D).
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct SpatialScratch
 	{
 		std::vector<RealT> lineBuf {};
@@ -172,13 +176,19 @@ namespace pde
 		{
 			if (deviceSpacings[0].Empty())
 			{
+#ifdef PDE_USE_CUDA
 				for (std::size_t d = 0; d < DimT; ++d)
-					deviceSpacings[d] = la::Vector<RealT, ProviderT>(grid.Spacings(d));
+				{
+					const auto& s = grid.Spacings(d);
+					deviceSpacings[d] = la::Vector<RealT, ProviderT>(s.size());
+					(void)cudaMemcpy(deviceSpacings[d].Data(), s.data(), s.size() * sizeof(RealT), cudaMemcpyHostToDevice);
+				}
+#endif
 			}
 		}
 	};
 
-	template<typename DiffSchemeT, bool AccumulateT = false, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename DiffSchemeT, bool AccumulateT = false, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	inline void EvaluateDiffusionRhs(auto&& rhs, const auto& u, const Grid<DimT, RealT>& grid, const RealT coeff, const BoundarySet<DimT, RealT>& bc,
 									 SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
@@ -210,7 +220,7 @@ namespace pde
 	}
 
 	template<typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false, std::size_t DimT, std::floating_point RealT,
-			 la::Provider ProviderT>
+			 la::MemoryDomain ProviderT>
 	inline void EvaluateAdvectionRhs(auto&& rhs, const auto& u, const Grid<DimT, RealT>& grid, const std::array<RealT, DimT>& velocity, const BoundarySet<DimT, RealT>& bc,
 									 SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
@@ -241,14 +251,14 @@ namespace pde
 		}
 	}
 
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	inline void EvaluateRhs(auto&& rhs, const auto& u, const ParabolicPde<DimT, RealT, ProviderT>& problem, SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		EvaluateDiffusionRhs<DiffScheme, false>(rhs, u, problem.grid, problem.diffusion, problem.bc, scratch);
 	}
 
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT, AdvectionFluxType FluxTypeT>
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT, AdvectionFluxType FluxTypeT>
 	inline void EvaluateRhs(auto&& rhs, const auto& u, const AdvectionPde<DimT, RealT, ProviderT, FluxTypeT>& problem,
 							SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
@@ -256,7 +266,7 @@ namespace pde
 		EvaluateAdvectionRhs<AdvScheme, FluxTypeT, false>(rhs, u, problem.grid, problem.velocity, problem.bc, scratch);
 	}
 
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	inline void EvaluateRhs(auto&& rhs, const auto& u, const WavePde<DimT, RealT, ProviderT>& problem, SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
@@ -264,7 +274,7 @@ namespace pde
 		EvaluateDiffusionRhs<DiffScheme, false>(rhs, u, problem.grid, c2, problem.bc, scratch);
 	}
 
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	inline void EvaluateRhs(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, ProviderT>& problem,
 							SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
@@ -275,7 +285,7 @@ namespace pde
 	}
 
 	// Non-stiff (explicit) part of an Advection-Diffusion PDE for IMEX integrators: -a . grad(u).
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	inline void EvaluateExplicitPart(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, ProviderT>& problem,
 									 SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
@@ -284,7 +294,7 @@ namespace pde
 	}
 
 	// Stiff (implicit) part of an Advection-Diffusion PDE for IMEX integrators: D * laplacian(u).
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	inline void EvaluateImplicitPart(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, ProviderT>& problem,
 									 SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{

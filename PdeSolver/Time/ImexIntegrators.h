@@ -40,7 +40,7 @@ namespace pde
 		return static_cast<RealT>(1.0 - 1.0 / x);
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct ImexWorkspace
 	{
 		FieldStorageT<DimT, RealT, ProviderT> rhs {};
@@ -82,7 +82,7 @@ namespace pde
 		}
 	};
 
-	template<typename TimeSchemeT, typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename TimeSchemeT, typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 		requires isImexTimeScheme<TimeSchemeT>
 	inline void StepImex(auto&& uNext, const auto& uCurr, const RealT dt, const AdvectionDiffusionPde<DimT, RealT, ProviderT>& problem,
 						 ImexWorkspace<DimT, RealT, ProviderT>& ws) noexcept

@@ -14,7 +14,7 @@
 namespace viewer
 {
 	inline constexpr double twoPi = 2.0 * std::numbers::pi_v<double>;
-	inline constexpr auto hostProvider = la::host::defaultHostProvider;
+	inline constexpr auto hostProvider = la::host::defaultHostDomain;
 
 	enum class PdeKind : std::size_t
 	{

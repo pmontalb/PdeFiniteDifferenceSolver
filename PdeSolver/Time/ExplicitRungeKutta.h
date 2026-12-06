@@ -74,7 +74,7 @@ namespace pde
 		std::is_same_v<T, ExplicitEuler> || std::is_same_v<T, Rk2> || std::is_same_v<T, RungeKuttaRalston> || std::is_same_v<T, Rk3> || std::is_same_v<T, Rk4>
 		|| std::is_same_v<T, RungeKuttaThreeEight> || std::is_same_v<T, SspRk2> || std::is_same_v<T, SspRk3> || std::is_same_v<T, RungeKuttaFehlberg45>;
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct ExplicitRkWorkspace
 	{
 		FieldStorageT<DimT, RealT, ProviderT> stage {};
@@ -121,7 +121,7 @@ namespace pde
 	{
 		constexpr std::size_t dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
-		constexpr la::Provider provider = ProblemT::provider;
+		constexpr la::MemoryDomain provider = ProblemT::provider;
 
 		auto flatNext = AsFlatVectorView<dim, RealT, provider>(uNext);
 		const auto flatCurr = AsConstFlatVectorView<dim, RealT, provider>(uCurr);

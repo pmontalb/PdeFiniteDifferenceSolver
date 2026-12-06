@@ -44,7 +44,7 @@ namespace pde
 	template<typename T>
 	inline constexpr bool isMultistepExplicitScheme = isAdamsBashforthScheme<T> || std::is_same_v<T, Leapfrog>;
 
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct MultistepWorkspace
 	{
 		std::array<FieldStorageT<DimT, RealT, ProviderT>, 4> rhsHistory {};
@@ -70,7 +70,7 @@ namespace pde
 	{
 		constexpr std::size_t dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
-		constexpr la::Provider provider = ProblemT::provider;
+		constexpr la::MemoryDomain provider = ProblemT::provider;
 
 		if constexpr (std::is_same_v<TimeSchemeT, Leapfrog>)
 		{

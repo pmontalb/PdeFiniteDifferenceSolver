@@ -45,7 +45,7 @@ namespace pde
 	inline void AddBoundaryRhs(auto&& rhs, const Grid<DimT, RealT>& grid, const std::array<RealT, DimT>& velocity, const RealT diffusion,
 							   const BoundarySet<DimT, RealT>& bc, const RealT scale) noexcept
 	{
-		constexpr la::Provider provider = std::remove_cvref_t<decltype(rhs)>::ProviderValue;
+		constexpr la::MemoryDomain provider = std::remove_cvref_t<decltype(rhs)>::DomainValue;
 		if constexpr (la::OnHost<provider>())
 		{
 			if constexpr (DimT == 1)
@@ -99,7 +99,7 @@ namespace pde
 
 	// Factored linear system (I - alpha * L) for 1D (tridiagonal / cyclic) or 2D/3D (CSR CG / BiCGSTAB).
 	// Factored once per step and reused across multiple stages (e.g. TR-BDF2, TR-TR-BDF3).
-	template<std::size_t DimT, std::floating_point RealT, la::Provider ProviderT, bool IsSymmetricT = true>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT, bool IsSymmetricT = true>
 	class FactoredImplicitOperator
 	{
 	public:
@@ -190,7 +190,7 @@ namespace pde
 
 		TridiagonalOperator1D<RealT, ProviderT> _op1D {};
 		HostBabeSolver _babeSolver {};
-		la::TridiagonalSolver<RealT, ProviderT> _tridiagSolver {};
+		la::ThomasTridiagonalSolver<RealT, ProviderT> _tridiagSolver {};
 		la::CyclicTridiagonalSolver<RealT, ProviderT> _cyclicSolver {};
 
 		la::SparseMatrix<RealT, ProviderT, la::SparseFormat::CSR> _csr {};

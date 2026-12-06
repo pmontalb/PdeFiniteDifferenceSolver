@@ -17,7 +17,7 @@
 
 namespace pde
 {
-	template<typename TimeSchemeT, std::size_t DimT, std::floating_point RealT, la::Provider ProviderT>
+	template<typename TimeSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct WorkspaceFor
 	{
 		using Type = std::conditional_t<
@@ -44,7 +44,7 @@ namespace pde
 		using TimeSchemeType = TimeSchemeT;
 		using RealType = typename ProblemType::RealType;
 		static constexpr std::size_t dimensions = ProblemType::dimensions;
-		static constexpr la::Provider provider = ProblemType::provider;
+		static constexpr la::MemoryDomain provider = ProblemType::provider;
 		static constexpr std::size_t timeOrder = ProblemType::timeOrder;
 
 		using MutableView = MutableFieldViewT<dimensions, RealType, provider>;

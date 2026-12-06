@@ -15,7 +15,7 @@ namespace viewer
 	[[nodiscard]] inline std::function<void(double)> MakeStepper(const ProblemT& prob, FieldU& u, FieldV&)
 	{
 		auto solver = std::make_shared<pde::Solver<ProblemT, SpaceT, TimeT>>(prob);
-		return [solver, &u](const double dt) { solver->Step(u, dt); };
+		return [solver, &u](const double dt) noexcept { solver->Step(u, dt); };
 	}
 
 	template<typename ProblemT, typename SpaceT, typename TimeT, typename FieldU, typename FieldV>
@@ -23,7 +23,7 @@ namespace viewer
 	[[nodiscard]] inline std::function<void(double)> MakeStepper(const ProblemT& prob, FieldU& u, FieldV& v)
 	{
 		auto solver = std::make_shared<pde::Solver<ProblemT, SpaceT, TimeT>>(prob);
-		return [solver, &u, &v](const double dt) { solver->Step(u, v, dt); };
+		return [solver, &u, &v](const double dt) noexcept { solver->Step(u, v, dt); };
 	}
 
 	// Type-erased spatial RHS adapter used ONLY by PdeViewer's runtime dropdown dispatch
@@ -37,7 +37,7 @@ namespace viewer
 	{
 		using RealType = double;
 		static constexpr std::size_t dimensions = DimT;
-		static constexpr la::Provider provider = hostProvider;
+		static constexpr la::MemoryDomain provider = hostProvider;
 		static constexpr std::size_t timeOrder = 1;
 
 		pde::Grid<DimT, double> grid {};
@@ -56,7 +56,7 @@ namespace viewer
 		constexpr std::size_t dim = ProblemT::dimensions;
 		return ErasedRhsPde<dim> {
 			.grid = prob.grid,
-			.evalRhs = [prob](double* const rhsPtr, const double* const uPtr, pde::SpatialScratch<dim, double, hostProvider>& scratch)
+			.evalRhs = [prob](double* const rhsPtr, const double* const uPtr, pde::SpatialScratch<dim, double, hostProvider>& scratch) noexcept
 			{
 				if constexpr (dim == 1)
 				{
