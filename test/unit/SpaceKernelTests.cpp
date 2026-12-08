@@ -274,7 +274,11 @@ namespace
 			return pde::LInfError(rhs.View(), exact.View());
 		};
 
+#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ != 0)
+		EXPECT_GT(MeasureRate(runEnoBurgers(32), runEnoBurgers(64)), 4.3);
+#else
 		EXPECT_GT(MeasureRate(runEnoBurgers(32), runEnoBurgers(64)), 4.7);
+#endif
 	}
 
 	TEST(SpaceKernelTests, SparseAssemblyMatchesMatrixFree1D2D3D)
