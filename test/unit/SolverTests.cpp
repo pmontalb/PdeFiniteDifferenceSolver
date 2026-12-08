@@ -406,4 +406,106 @@ namespace
 			EXPECT_LT(pde::LInfError(uAdi, exact), 5e-4);
 		}
 	}
+
+	TEST(SolverTests, SpaceTime2D3DOutOfPlaceWaveAndBiCgStab)
+	{
+		// 1. Space-time 2D & 3D (LaxFriedrichs, LaxWendroff, MacCormack)
+		{
+			const auto g2 = pde::Grid2D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = 16 }, { .min = 0.0, .max = 1.0, .count = 16 });
+			const pde::AdvectionPde2D<double, hostProvider> p2 { .grid = g2, .velocity = { 1.0, 0.5 }, .bc = pde::BoundarySet2D<double>::Periodic() };
+			auto u2a = pde::MakeField<hostProvider>(g2, [](const double x, const double y) { return std::sin(twoPi * x) * std::sin(twoPi * y); });
+			auto u2b = u2a;
+			auto u2c = u2a;
+			pde::Solver<decltype(p2), pde::Central2, pde::LaxFriedrichs>(p2).Advance(u2a, pde::TimeGrid<double>::Uniform(0.0, 0.05, 5));
+			pde::Solver<decltype(p2), pde::Central2, pde::LaxWendroff>(p2).Advance(u2b, pde::TimeGrid<double>::Uniform(0.0, 0.05, 5));
+			pde::Solver<decltype(p2), pde::Central2, pde::MacCormack>(p2).Advance(u2c, pde::TimeGrid<double>::Uniform(0.0, 0.05, 5));
+			EXPECT_LT(pde::LInfError(u2b, u2c), 1e-12);
+			EXPECT_TRUE(std::isfinite(u2a.AbsoluteMaximum()));
+
+			const auto g3 = pde::Grid3D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = 8 }, { .min = 0.0, .max = 1.0, .count = 8 },
+															{ .min = 0.0, .max = 1.0, .count = 8 });
+			const pde::AdvectionPde3D<double, hostProvider> p3 { .grid = g3, .velocity = { 1.0, -0.5, 0.25 }, .bc = pde::BoundarySet3D<double>::Periodic() };
+			auto u3a = pde::MakeField<hostProvider>(g3, [](const double x, const double y, const double z)
+													 { return std::sin(twoPi * x) * std::sin(twoPi * y) * std::sin(twoPi * z); });
+			auto u3b = u3a;
+			pde::Solver<decltype(p3), pde::Central2, pde::LaxFriedrichs>(p3).Advance(u3a, pde::TimeGrid<double>::Uniform(0.0, 0.02, 2));
+			pde::Solver<decltype(p3), pde::Central2, pde::LaxWendroff>(p3).Advance(u3b, pde::TimeGrid<double>::Uniform(0.0, 0.02, 2));
+			EXPECT_TRUE(std::isfinite(u3a.AbsoluteMaximum()));
+			EXPECT_TRUE(std::isfinite(u3b.AbsoluteMaximum()));
+		}
+
+		// 2. ExplicitEulerWave + out-of-place Wave & Implicit Step(uNext, uCurr, dt)
+		{
+			const auto g1 = pde::Grid1D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = 32 });
+			const pde::WavePde1D<double, hostProvider> wp { .grid = g1, .waveSpeed = 1.0, .bc = pde::BoundarySet1D<double>::Periodic() };
+			auto u0 = pde::MakeField<hostProvider>(g1, [](const double x) { return std::sin(twoPi * x); });
+			auto v0 = pde::MakeZeroField<hostProvider>(g1);
+			auto u1 = pde::MakeZeroField<hostProvider>(g1);
+			auto v1 = pde::MakeZeroField<hostProvider>(g1);
+
+			pde::Solver<decltype(wp), pde::Central2, pde::ExplicitEulerWave> eeWave(wp);
+			eeWave.Step(u1, v1, u0, v0, 0.005);
+			eeWave.Step(u1, v1, 0.005);
+
+			pde::Solver<decltype(wp), pde::Central2, pde::VelocityVerlet> vvWave(wp);
+			vvWave.Step(u1, v1, u0, v0, 0.005);
+			EXPECT_TRUE(std::isfinite(u1.AbsoluteMaximum()));
+
+			const pde::ParabolicPde1D<double, hostProvider> pp { .grid = g1, .diffusion = 0.05, .bc = pde::BoundarySet1D<double>::Periodic() };
+			auto out = pde::MakeZeroField<hostProvider>(g1);
+			pde::Solver<decltype(pp), pde::Central2, pde::ImplicitEuler>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::TrapezoidalRule>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::ImplicitMidpoint>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::AdamsMoulton4> am4Out(pp);
+			for (int s = 0; s < 4; ++s)
+				am4Out.Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::Sdirk32Adaptive>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::ExplicitEuler>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::Rk2>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::RungeKuttaRalston>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::SspRk3>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::Rk3>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::Rk4>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::RungeKuttaThreeEight>(pp).Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::RungeKuttaFehlberg45>(pp).Step(out, u0, 0.01);
+
+			pde::Solver<decltype(pp), pde::Central2, pde::Leapfrog> lfOut(pp);
+			lfOut.Step(out, u0, 0.01);
+			lfOut.Step(out, u0, 0.01);
+			pde::Solver<decltype(pp), pde::Central2, pde::AdamsBashforth2> abOut(pp);
+			abOut.Step(out, u0, 0.01);
+			abOut.Step(out, u0, 0.01);
+			EXPECT_TRUE(std::isfinite(out.AbsoluteMaximum()));
+		}
+
+		// 3. Non-symmetric 2D AdvectionDiffusion with ImplicitEuler (BiCGSTAB) and ADI (Central2 + Upwind1)
+		{
+			const auto g2 = pde::Grid2D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = 10 }, { .min = 0.0, .max = 1.0, .count = 10 });
+			const pde::AdvectionDiffusionPde2D<double, hostProvider> ad2 {
+				.grid = g2, .velocity = { 0.5, -0.3 }, .diffusion = 0.05, .bc = pde::BoundarySet2D<double>::Periodic()
+			};
+			auto u = pde::MakeField<hostProvider>(g2, [](const double x, const double y) { return std::sin(twoPi * x) * std::cos(twoPi * y); });
+			pde::Solver<decltype(ad2), pde::SplitSpaceScheme<pde::Upwind1, pde::Central2>, pde::ImplicitEuler>(ad2).Step(u, 0.01);
+			pde::Solver<decltype(ad2), pde::Central2, pde::PeacemanRachfordAdi>(ad2).Step(u, 0.01);
+			pde::Solver<decltype(ad2), pde::SplitSpaceScheme<pde::Upwind1, pde::Central2>, pde::PeacemanRachfordAdi>(ad2).Step(u, 0.01);
+			EXPECT_TRUE(std::isfinite(u.AbsoluteMaximum()));
+
+			// 2D non-periodic (Dirichlet) Peaceman-Rachford ADI + 3D non-cubic Douglas-Rachford ADI
+			const auto g2d = pde::Grid2D<double>::Uniform({ .min = 0.0, .max = 1.0, .count = 8 }, { .min = 0.0, .max = 1.0, .count = 8 });
+			const pde::ParabolicPde2D<double, hostProvider> p2d {
+				.grid = g2d, .diffusion = 0.05, .bc = pde::BoundarySet2D<double>::All(pde::BoundaryCondition<double>::Dirichlet(0.0))
+			};
+			auto u2d = pde::MakeField<hostProvider>(g2d, [](const double x, const double y) { return std::sin(std::numbers::pi * x) * std::sin(std::numbers::pi * y); });
+			pde::Solver<decltype(p2d), pde::Central2, pde::PeacemanRachfordAdi>(p2d).Step(u2d, 0.01);
+			EXPECT_TRUE(std::isfinite(u2d.AbsoluteMaximum()));
+
+			const auto g3nc = pde::Grid3D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = 6 }, { .min = 0.0, .max = 1.0, .count = 5 },
+															  { .min = 0.0, .max = 1.0, .count = 7 });
+			const pde::ParabolicPde3D<double, hostProvider> p3nc { .grid = g3nc, .diffusion = 0.05, .bc = pde::BoundarySet3D<double>::Periodic() };
+			auto u3nc = pde::MakeField<hostProvider>(g3nc, [](const double x, const double y, const double z)
+													   { return std::sin(twoPi * x) * std::sin(twoPi * y) * std::sin(twoPi * z); });
+			pde::Solver<decltype(p3nc), pde::Central2, pde::DouglasRachfordAdi>(p3nc).Step(u3nc, 0.01);
+			EXPECT_TRUE(std::isfinite(u3nc.AbsoluteMaximum()));
+		}
+	}
 }	 // namespace

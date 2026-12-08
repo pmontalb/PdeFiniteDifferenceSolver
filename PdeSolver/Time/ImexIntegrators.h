@@ -105,8 +105,10 @@ namespace pde
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
 			if (!diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, alpha))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			// Stage 1: (I - gamma*dt*G) u1 = u^n + gamma*dt*F(u^n) + gamma*dt*b_bc
@@ -118,8 +120,10 @@ namespace pde
 			ws.u1.CopyFrom(uCurr);
 			if (!diffSys.Solve(ws.u1, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			// Stage 2: (I - gamma*dt*G) u^{n+1} = u^n + dt*(delta*F(u^n) + (1-delta)*F(u1) + (1-gamma)*G(u1)) + gamma*dt*b_bc
@@ -135,8 +139,10 @@ namespace pde
 			uNext.CopyFrom(ws.u1);
 			if (!diffSys.Solve(uNext, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, ImexSbdf2>)
@@ -175,15 +181,19 @@ namespace pde
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
 			if (!diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, effDt))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			uNext.CopyFrom(ws.uPrev);
 			if (!diffSys.Solve(uNext, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			ws.dtPrev = dt;

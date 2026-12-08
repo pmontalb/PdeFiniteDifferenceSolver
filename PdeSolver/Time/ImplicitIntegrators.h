@@ -235,16 +235,20 @@ namespace pde
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, dt))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, TrapezoidalRule>)
@@ -259,16 +263,20 @@ namespace pde
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, halfDt))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, ImplicitMidpoint>)
@@ -282,15 +290,19 @@ namespace pde
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, halfDt))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			ws.stage1.CopyFrom(uCurr);
 			if (!linSys.Solve(ws.stage1, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			// u^{n+1} = 2 * u^{n+1/2} - u^n
@@ -310,8 +322,10 @@ namespace pde
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			// Stage 1: advance by gamma * dt using StageSolver (TrapezoidalRule or ImplicitMidpoint)
@@ -324,8 +338,10 @@ namespace pde
 				ws.stage1.CopyFrom(uCurr);
 				if (!linSys.Solve(ws.stage1, ws.rhs))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 			}
 			else
@@ -336,8 +352,10 @@ namespace pde
 				ws.stage2.CopyFrom(uCurr);
 				if (!linSys.Solve(ws.stage2, ws.rhs))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 
 				ws.stage1.CopyFrom(uCurr);
@@ -356,8 +374,10 @@ namespace pde
 			uNext.CopyFrom(ws.stage1);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 		}
 		else if constexpr (isCompositeBdf3Scheme<TimeSchemeT>)
@@ -372,8 +392,10 @@ namespace pde
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			const auto advanceSubStage = [&](auto&& dst, const auto& src)
@@ -387,8 +409,10 @@ namespace pde
 					dst.CopyFrom(src);
 					if (!linSys.Solve(dst, ws.rhs))
 					{
+						// LCOV_EXCL_START
 						assert(false);
 						return;
+						// LCOV_EXCL_STOP
 					}
 				}
 				else
@@ -399,8 +423,10 @@ namespace pde
 					dst.CopyFrom(src);
 					if (!linSys.Solve(dst, ws.rhs))
 					{
+						// LCOV_EXCL_START
 						assert(false);
 						return;
+						// LCOV_EXCL_STOP
 					}
 
 					// dst = 2 * dst - src
@@ -431,8 +457,10 @@ namespace pde
 			uNext.CopyFrom(ws.stage2);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, Bdf2>)
@@ -466,15 +494,19 @@ namespace pde
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, effDt))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			uNext.CopyFrom(ws.uPrev);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			ws.dtPrev = dt;
@@ -494,8 +526,10 @@ namespace pde
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			// Initial guess: k1 = k2 = L(u^n)
@@ -512,8 +546,10 @@ namespace pde
 				EvaluateRhs<SpaceSchemeT>(ws.rhs, ws.stage3, problem, ws.spatialScratch);
 				if (!linSys.Solve(ws.stage1, ws.rhs))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 
 				// (I - 0.25*dt*A) k2 = L(u^n + a21*dt*k1)
@@ -522,8 +558,10 @@ namespace pde
 				EvaluateRhs<SpaceSchemeT>(ws.rhs, ws.stage3, problem, ws.spatialScratch);
 				if (!linSys.Solve(ws.stage2, ws.rhs))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 			}
 
@@ -579,16 +617,20 @@ namespace pde
 				FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, bImplicit))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 
 				if (uNext.Data() != uCurr.Data())
 					uNext.CopyFrom(uCurr);
 				if (!linSys.Solve(uNext, ws.rhs))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 			}
 		}
@@ -602,7 +644,7 @@ namespace pde
 				const RealT subDt = dt / static_cast<RealT>(nSub);
 				FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, subDt))
-					return false;
+					return false;	 // LCOV_EXCL_LINE
 
 				dst.CopyFrom(uCurr);
 				for (std::size_t s = 0; s < nSub; ++s)
@@ -610,15 +652,17 @@ namespace pde
 					ws.rhs.CopyFrom(dst);
 					AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, subDt);
 					if (!linSys.Solve(dst, ws.rhs))
-						return false;
+						return false;	 // LCOV_EXCL_LINE
 				}
 				return true;
 			};
 
 			if (!advanceSubsteps(ws.stage1, 1) || !advanceSubsteps(ws.stage2, 2))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			if constexpr (!isOrder3)
@@ -631,8 +675,10 @@ namespace pde
 			{
 				if (!advanceSubsteps(ws.stage3, 4))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 				// u^{n+1} = (8/3) * u_4 - 2 * u_2 + (1/3) * u_1 (3rd-order L-stable)
 				uNext.CopyFrom(ws.stage3);
@@ -681,8 +727,10 @@ namespace pde
 				FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 
 				const auto advanceTr = [&](auto&& dst, const auto& src) -> bool
@@ -696,8 +744,10 @@ namespace pde
 
 				if (!advanceTr(ws.stage1, uNext) || !advanceTr(ws.stage2, ws.stage1))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 
 				ws.rhs.CopyFrom(uNext);
@@ -709,8 +759,10 @@ namespace pde
 				ws.stage3.CopyFrom(ws.stage2);
 				if (!linSys.Solve(ws.stage3, ws.rhs))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 
 				// Embedded error: rhs = u3 - (e0*u0 + e1*u1 + e2*u2)

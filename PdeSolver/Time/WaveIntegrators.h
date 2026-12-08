@@ -153,16 +153,20 @@ namespace pde
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> linSys {};
 			if (!linSys.Factor(problem.grid, vel, diff, problem.bc, alpha))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			// Initial guess for iterative solvers: uPred
 			uNext.CopyFrom(ws.uPred);
 			if (!linSys.Solve(uNext, ws.accel))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			// Corrector:

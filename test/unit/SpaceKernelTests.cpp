@@ -367,4 +367,152 @@ namespace
 			EXPECT_LT(maxErr, 1e-11);
 		}
 	}
+
+	TEST(SpaceKernelTests, BoundaryTypesNegativeVelocitiesAndAccumulation)
+	{
+		constexpr auto provider = la::host::defaultHostDomain;
+
+		// 1. All boundary types (Neumann, Robin, Outflow, Periodic) in FillGhostCells1D, AddAxisBoundaryRhs1D, and AssembleTridiagonal1D
+		{
+			constexpr std::size_t n = 11;
+			const auto grid = pde::Grid1D<double>::Uniform({ .min = 0.0, .max = 1.0, .count = n });
+			const auto u = pde::MakeField<provider>(grid, [](const double x) { return 1.0 + 0.5 * std::sin(twoPi * x); });
+			const double diff = 0.1;
+
+			for (const auto& [lowBc, highBc] : std::array<std::pair<pde::BoundaryCondition<double>, pde::BoundaryCondition<double>>, 3> { {
+					 { pde::BoundaryCondition<double>::Neumann(0.5), pde::BoundaryCondition<double>::Neumann(-0.25) },
+					 { pde::BoundaryCondition<double>::Robin(1.0, 2.0, 0.75), pde::BoundaryCondition<double>::Robin(1.5, 2.5, -0.5) },
+					 { pde::BoundaryCondition<double>::Outflow(), pde::BoundaryCondition<double>::Outflow() },
+				 } })
+			{
+				pde::BoundarySet1D<double> bc {};
+				bc.SetLow(0, lowBc);
+				bc.SetHigh(0, highBc);
+
+				for (const double vel : { 1.2, -1.2 })
+				{
+					la::Vector<double, provider> rhsMf(n, 0.0);
+					std::vector<double> buf(n + 2);
+					pde::host::kernel::FillGhostCells1D<double, 1>(buf.data(), u.Data(), n, 1, grid.Spacings(0).front(), grid.Spacings(0).back(), lowBc, highBc);
+					pde::host::kernel::AdvectionUpwind1_1D<double, false>(rhsMf.Data(), 1, buf.data(), grid.Spacings(0).data(), n, vel);
+					pde::host::kernel::DiffusionCentral2_1D<double, true>(rhsMf.Data(), 1, buf.data(), grid.Spacings(0).data(), n, diff);
+
+					const auto op = pde::AssembleTridiagonal1D<provider, pde::Upwind1>(grid, vel, diff, bc, 1.0, 0.0);
+					auto rhsMat = op.matrix * u;
+					pde::host::kernel::AddAxisBoundaryRhs1D<double, pde::Upwind1>(rhsMat.Data(), 1, grid.Spacings(0), vel, diff, lowBc, highBc, 1.0);
+					EXPECT_LT(pde::LInfError(rhsMf, rhsMat), 1e-11);
+				}
+			}
+
+			// Periodic branch of AddAxisBoundaryRhs1D (no-op)
+			la::Vector<double, provider> zeroCheck(n, 0.0);
+			pde::host::kernel::AddAxisBoundaryRhs1D<double, pde::Upwind1>(zeroCheck.Data(), 1, grid.Spacings(0), 1.0, diff,
+																			pde::BoundaryCondition<double>::Periodic(),
+																			pde::BoundaryCondition<double>::Periodic(), 1.0);
+			EXPECT_EQ(zeroCheck.AbsoluteMaximum(), 0.0);
+		}
+
+		// 2. DiffusionCentral4_1D (AccumulateT=true, tail loop, strided) + ApplyDiffusion1D<double, 4>
+		{
+			constexpr std::size_t n = 11;
+			const auto grid = pde::Grid1D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = n });
+			const auto u = pde::MakeField<provider>(grid, [](const double x) { return std::sin(twoPi * x); });
+			la::Vector<double, provider> rhs(n, 1.0);
+			std::vector<double> buf;
+			pde::host::kernel::ApplyDiffusion1D<double, 4, false>(rhs.Data(), u.Data(), grid, 0.1, pde::BoundarySet1D<double>::Periodic(), buf);
+
+			la::Vector<double, provider> rhsAcc(n, 0.0);
+			pde::host::kernel::FillGhostCells1D<double, 2>(buf.data(), u.Data(), n, 1, grid.Spacings(0).front(), grid.Spacings(0).back(),
+														   pde::BoundaryCondition<double>::Periodic(), pde::BoundaryCondition<double>::Periodic());
+			pde::host::kernel::DiffusionCentral4_1D<double, true>(rhsAcc.Data(), 1, buf.data(), n, grid.Spacings(0).front(), 0.1);
+			EXPECT_LT(pde::LInfError(rhs, rhsAcc), 1e-12);
+
+			// Strided DiffusionCentral4_1D with AccumulateT = false and AccumulateT = true
+			la::Vector<double, provider> strided(2 * n, 0.0);
+			pde::host::kernel::DiffusionCentral4_1D<double, false>(strided.Data(), 2, buf.data(), n, grid.Spacings(0).front(), 0.1);
+			for (std::size_t i = 0; i < n; ++i)
+				EXPECT_NEAR(strided[2 * i], rhs[i], 1e-12);
+			pde::host::kernel::DiffusionCentral4_1D<double, true>(strided.Data(), 2, buf.data(), n, grid.Spacings(0).front(), 0.1);
+			for (std::size_t i = 0; i < n; ++i)
+				EXPECT_NEAR(strided[2 * i], 2.0 * rhs[i], 1e-12);
+		}
+
+		// 3. Negative-velocity & AccumulateT=true advection kernels (Upwind1, Central2, MUSCL limiters, Burgers, WENO, ENO)
+		{
+			constexpr std::size_t n = 16;
+			const auto grid = pde::Grid1D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = n });
+			const auto u = pde::MakeField<provider>(grid, [](const double x) { return 0.5 + std::sin(twoPi * x); });
+			const double h = grid.Spacings(0).front();
+
+			std::vector<double> buf1(n + 2);
+			pde::host::kernel::FillGhostCells1D<double, 1>(buf1.data(), u.Data(), n, 1, h, h, pde::BoundaryCondition<double>::Periodic(),
+														   pde::BoundaryCondition<double>::Periodic());
+			la::Vector<double, provider> r1(n, 0.0);
+			pde::host::kernel::AdvectionUpwind1_1D<double, true, pde::AdvectionFluxType::Linear>(r1.Data(), 1, buf1.data(), grid.Spacings(0).data(), n, 1.0);
+			pde::host::kernel::AdvectionUpwind1_1D<double, true, pde::AdvectionFluxType::Linear>(r1.Data(), 1, buf1.data(), grid.Spacings(0).data(), n, -1.0);
+			pde::host::kernel::AdvectionUpwind1_1D<double, false, pde::AdvectionFluxType::Burgers>(r1.Data(), 1, buf1.data(), grid.Spacings(0).data(), n, -1.0);
+			pde::host::kernel::AdvectionUpwind1_1D<double, true, pde::AdvectionFluxType::Burgers>(r1.Data(), 1, buf1.data(), grid.Spacings(0).data(), n, 1.0);
+			pde::host::kernel::AdvectionCentral2_1D<double, true, pde::AdvectionFluxType::Linear>(r1.Data(), 1, buf1.data(), grid.Spacings(0).data(), n, 1.0);
+			EXPECT_TRUE(std::isfinite(r1.AbsoluteMaximum()));
+
+			std::vector<double> buf2(n + 4);
+			pde::host::kernel::FillGhostCells1D<double, 2>(buf2.data(), u.Data(), n, 1, h, h, pde::BoundaryCondition<double>::Periodic(),
+														   pde::BoundaryCondition<double>::Periodic());
+			la::Vector<double, provider> r2(n, 0.0);
+			pde::host::kernel::AdvectionMusclTvd1D<double, pde::FluxLimiter::Minmod, pde::AdvectionFluxType::Linear, true>(r2.Data(), 1, buf2.data(), n, h, -1.0);
+			pde::host::kernel::AdvectionMusclTvd1D<double, pde::FluxLimiter::VanLeer, pde::AdvectionFluxType::Burgers, false>(r2.Data(), 1, buf2.data(), n, h, -1.0);
+			pde::host::kernel::AdvectionMusclTvd1D<double, pde::FluxLimiter::Superbee, pde::AdvectionFluxType::Burgers, true>(r2.Data(), 1, buf2.data(), n, h, 1.0);
+			pde::host::kernel::AdvectionMusclTvd1D<double, pde::FluxLimiter::Mc, pde::AdvectionFluxType::Linear, false>(r2.Data(), 1, buf2.data(), n, h, -1.0);
+			EXPECT_TRUE(std::isfinite(r2.AbsoluteMaximum()));
+
+			std::vector<double> buf5(n + 10);
+			pde::host::kernel::FillGhostCells1D<double, 5>(buf5.data(), u.Data(), n, 1, h, h, pde::BoundaryCondition<double>::Periodic(),
+														   pde::BoundaryCondition<double>::Periodic());
+			la::Vector<double, provider> r5(n, 0.0);
+			pde::host::kernel::WenoFluxDerivative1D<double, 3, pde::WenoWeighting::JiangShu, pde::AdvectionFluxType::Linear, true>(r5.Data(), 1, buf5.data(), n, h, -1.0);
+			pde::host::kernel::WenoFluxDerivative1D<double, 5, pde::WenoWeighting::Z, pde::AdvectionFluxType::Linear, true>(r5.Data(), 1, buf5.data(), n, h, -1.0);
+			pde::host::kernel::WenoFluxDerivative1D<double, 9, pde::WenoWeighting::Z, pde::AdvectionFluxType::Linear, true>(r5.Data(), 1, buf5.data(), n, h, -1.0);
+			pde::host::kernel::EnoFluxDerivative1D<double, 2, pde::AdvectionFluxType::Linear, true>(r5.Data(), 1, buf5.data(), n, h, -1.0);
+			pde::host::kernel::EnoFluxDerivative1D<double, 3, pde::AdvectionFluxType::Linear, true>(r5.Data(), 1, buf5.data(), n, h, -1.0);
+			pde::host::kernel::EnoFluxDerivative1D<double, 5, pde::AdvectionFluxType::Linear, true>(r5.Data(), 1, buf5.data(), n, h, -1.0);
+			// Steep right-growing profile to trigger ENO5 left==4 stencil branch
+			const auto uSteep = pde::MakeField<provider>(grid, [](const double x) { return std::exp(6.0 * x); });
+			pde::host::kernel::FillGhostCells1D<double, 5>(buf5.data(), uSteep.Data(), n, 1, h, h, pde::BoundaryCondition<double>::Outflow(),
+														   pde::BoundaryCondition<double>::Outflow());
+			pde::host::kernel::EnoFluxDerivative1D<double, 5, pde::AdvectionFluxType::Linear, false>(r5.Data(), 1, buf5.data(), n, h, 1.0);
+			EXPECT_TRUE(std::isfinite(r5.AbsoluteMaximum()));
+
+			// EvaluateRhs with MusclMinmod & Eno3 (covers SpatialOperator::ApplyAdvectionLine1D branches)
+			const pde::AdvectionPde1D<double, provider> adv1 { .grid = grid, .velocity = { 1.0 }, .bc = pde::BoundarySet1D<double>::Periodic() };
+			pde::SpatialScratch<1, double, provider> s1 {};
+			pde::EvaluateRhs<pde::MusclMinmod>(r5, u, adv1, s1);
+			pde::EvaluateRhs<pde::Eno3>(r5, u, adv1, s1);
+		}
+
+		// 4. 2D/3D Advection + 3D AdvectionDiffusion EvaluateRhs & AddBoundaryRhs
+		{
+			const auto g2 = pde::Grid2D<double>::Uniform({ .min = 0.0, .max = 1.0, .count = 6 }, { .min = 0.0, .max = 1.0, .count = 6 });
+			auto bc2 = pde::BoundarySet2D<double>::All(pde::BoundaryCondition<double>::Dirichlet(1.0));
+			const pde::AdvectionPde2D<double, provider> adv2 { .grid = g2, .velocity = { 1.0, -0.5 }, .bc = bc2 };
+			const auto u2 = pde::MakeField<provider>(g2, [](const double x, const double y) { return x + y; });
+			auto rhs2 = pde::MakeZeroField<provider>(g2);
+			pde::SpatialScratch<2, double, provider> s2 {};
+			pde::EvaluateRhs<pde::Upwind1>(rhs2, u2, adv2, s2);
+			pde::AddBoundaryRhs<pde::Upwind1>(rhs2, g2, { 1.0, -0.5 }, 0.1, bc2, 0.5);
+			EXPECT_TRUE(std::isfinite(rhs2.AbsoluteMaximum()));
+
+			const auto g3 = pde::Grid3D<double>::Uniform({ .min = 0.0, .max = 1.0, .count = 5 }, { .min = 0.0, .max = 1.0, .count = 5 },
+														 { .min = 0.0, .max = 1.0, .count = 5 });
+			auto bc3 = pde::BoundarySet3D<double>::All(pde::BoundaryCondition<double>::Dirichlet(1.0));
+			const pde::AdvectionPde3D<double, provider> adv3 { .grid = g3, .velocity = { 1.0, -0.5, 0.25 }, .bc = bc3 };
+			const pde::AdvectionDiffusionPde3D<double, provider> ad3 { .grid = g3, .velocity = { 1.0, -0.5, 0.25 }, .diffusion = 0.1, .bc = bc3 };
+			const auto u3 = pde::MakeField<provider>(g3, [](const double x, const double y, const double z) { return x + y + z; });
+			auto rhs3 = pde::MakeZeroField<provider>(g3);
+			pde::SpatialScratch<3, double, provider> s3 {};
+			pde::EvaluateRhs<pde::Upwind1>(rhs3, u3, adv3, s3);
+			pde::EvaluateRhs<pde::SplitSpaceScheme<pde::Upwind1, pde::Central2>>(rhs3, u3, ad3, s3);
+			pde::AddBoundaryRhs<pde::Central2>(rhs3, g3, { 1.0, -0.5, 0.25 }, 0.1, bc3, 0.5);
+			EXPECT_TRUE(std::isfinite(rhs3.AbsoluteMaximum()));
+		}
+	}
 }	 // namespace

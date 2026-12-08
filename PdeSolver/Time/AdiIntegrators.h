@@ -176,8 +176,10 @@ namespace pde
 
 					if (!(_op.isPeriodic ? _cyclic.Solve(field) : _tridiag.Solve(field)))
 					{
+						// LCOV_EXCL_START
 						assert(false);
 						return;
+						// LCOV_EXCL_STOP
 					}
 				}
 				else
@@ -191,8 +193,10 @@ namespace pde
 						la::DenseMatrixView<RealT, ProviderT, la::MatrixLayout::RowMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> rowView(field.Data(), ny, nx, nx);
 						if (!_tridiag.Solve(rowView))
 						{
+							// LCOV_EXCL_START
 							assert(false);
 							return;
+							// LCOV_EXCL_STOP
 						}
 					}
 					else
@@ -205,8 +209,10 @@ namespace pde
 
 						if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
 						{
+							// LCOV_EXCL_START
 							assert(false);
 							return;
+							// LCOV_EXCL_STOP
 						}
 
 						for (std::size_t i = 0; i < nx; ++i)
@@ -235,8 +241,10 @@ namespace pde
 																																					 sCol);
 					if (!(_op.isPeriodic ? _cyclic.Solve(matView) : _tridiag.Solve(matView)))
 					{
+						// LCOV_EXCL_START
 						assert(false);
 						return;
+						// LCOV_EXCL_STOP
 					}
 				}
 				else if constexpr (AxisT == 1)
@@ -259,8 +267,10 @@ namespace pde
 
 					if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
 					{
+						// LCOV_EXCL_START
 						assert(false);
 						return;
+						// LCOV_EXCL_STOP
 					}
 
 					for (std::size_t k = 0; k < nz; ++k)
@@ -291,8 +301,10 @@ namespace pde
 
 					if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
 					{
+						// LCOV_EXCL_START
 						assert(false);
 						return;
+						// LCOV_EXCL_STOP
 					}
 
 					for (std::size_t j = 0; j < ny; ++j)
@@ -341,8 +353,10 @@ namespace pde
 			if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), halfDt)
 				|| !solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), halfDt))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 
 			// Half-step 1: (I - 0.5*dt*Lx) u* = u^n + 0.5*dt*Ly(u^n)
@@ -373,8 +387,10 @@ namespace pde
 				AdiAxisSolver<RealT, domain> solverX {};
 				if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 				solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, alpha, ws.gatherMat);
 			}
@@ -386,8 +402,10 @@ namespace pde
 				AdiAxisSolver<RealT, domain> solverY {};
 				if (!solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 				solverY.template SolveInPlace<1, AdvScheme>(ws.bufA, problem.grid, vel[1], diff, problem.bc, alpha, ws.gatherMat);
 			}
@@ -400,8 +418,10 @@ namespace pde
 				AdiAxisSolver<RealT, domain> solverZ {};
 				if (!solverZ.template Factor<AdvScheme>(problem.grid.Spacings(2), vel[2], diff, problem.bc.Low(2), problem.bc.High(2), alpha))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}
@@ -421,15 +441,19 @@ namespace pde
 			if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha)
 				|| !solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha))
 			{
+				// LCOV_EXCL_START
 				assert(false);
 				return;
+				// LCOV_EXCL_STOP
 			}
 			if constexpr (dim == 3)
 			{
 				if (!solverZ.template Factor<AdvScheme>(problem.grid.Spacings(2), vel[2], diff, problem.bc.Low(2), problem.bc.High(2), alpha))
 				{
+					// LCOV_EXCL_START
 					assert(false);
 					return;
+					// LCOV_EXCL_STOP
 				}
 			}
 

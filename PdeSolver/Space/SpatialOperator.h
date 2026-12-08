@@ -183,6 +183,8 @@ namespace pde
 					deviceSpacings[d] = la::Vector<RealT, ProviderT>(s.size());
 					(void)cudaMemcpy(deviceSpacings[d].Data(), s.data(), s.size() * sizeof(RealT), cudaMemcpyHostToDevice);
 				}
+#else
+				(void)grid;
 #endif
 			}
 		}

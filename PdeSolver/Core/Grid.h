@@ -38,13 +38,13 @@ namespace pde
 				assert(spec.count >= 2);
 				assert(spec.max > spec.min);
 
-				auto& axisCoords = coords[axis];
-				axisCoords.resize(spec.count);
+				std::vector<RealT> axisCoords(spec.count);
 				const RealT dx = (spec.max - spec.min) / static_cast<RealT>(spec.count - 1);
 				for (std::size_t i = 0; i + 1 < spec.count; ++i)
 					axisCoords[i] = spec.min + static_cast<RealT>(i) * dx;
 				if (spec.count > 0)
 					axisCoords[spec.count - 1] = spec.max;
+				coords[axis] = std::move(axisCoords);
 			}
 			return FromCoordinates(std::move(coords));
 		}
@@ -77,11 +77,11 @@ namespace pde
 				assert(spec.count >= 2);
 				assert(spec.max > spec.min);
 
-				auto& axisCoords = coords[axis];
-				axisCoords.resize(spec.count);
+				std::vector<RealT> axisCoords(spec.count);
 				const RealT dx = (spec.max - spec.min) / static_cast<RealT>(spec.count);
 				for (std::size_t i = 0; i < spec.count; ++i)
 					axisCoords[i] = spec.min + static_cast<RealT>(i) * dx;
+				coords[axis] = std::move(axisCoords);
 			}
 			return FromCoordinates(std::move(coords));
 		}
@@ -113,14 +113,14 @@ namespace pde
 				const auto& axisCoords = grid._coords[axis];
 				assert(axisCoords.size() >= 2);
 
-				auto& axisSpacings = grid._spacings[axis];
-				axisSpacings.resize(axisCoords.size() - 1);
+				std::vector<RealT> axisSpacings(axisCoords.size() - 1);
 				for (std::size_t i = 0; i + 1 < axisCoords.size(); ++i)
 				{
 					const RealT h = axisCoords[i + 1] - axisCoords[i];
 					assert(h > RealT { 0 });
 					axisSpacings[i] = h;
 				}
+				grid._spacings[axis] = std::move(axisSpacings);
 			}
 			return grid;
 		}

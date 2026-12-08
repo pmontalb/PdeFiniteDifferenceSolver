@@ -90,6 +90,24 @@ namespace
 		EXPECT_FALSE(dirichlet3d.IsAxisPeriodic(0));
 		EXPECT_EQ(dirichlet3d.High(2).type, pde::BoundaryType::Dirichlet);
 		EXPECT_EQ(dirichlet3d.Low(1).value, static_cast<Real>(2.5));
+
+		Real fluxVal = static_cast<Real>(1.5);
+		const auto neumann = pde::BoundaryCondition<Real>::Neumann(fluxVal);
+		EXPECT_EQ(neumann.type, pde::BoundaryType::Neumann);
+		EXPECT_EQ(neumann.value, fluxVal);
+
+		Real robinA = static_cast<Real>(2);
+		const auto robin = pde::BoundaryCondition<Real>::Robin(robinA, static_cast<Real>(3), static_cast<Real>(4));
+		EXPECT_EQ(robin.type, pde::BoundaryType::Robin);
+		EXPECT_EQ(robin.alpha, robinA);
+		EXPECT_EQ(robin.beta, static_cast<Real>(3));
+		EXPECT_EQ(robin.value, static_cast<Real>(4));
+
+		auto outflow = pde::BoundaryCondition<Real>::Outflow();
+		EXPECT_EQ(outflow.type, pde::BoundaryType::Outflow);
+
+		const auto periodic = pde::BoundaryCondition<Real>::Periodic();
+		EXPECT_EQ(periodic.type, pde::BoundaryType::Periodic);
 	}
 
 	TYPED_TEST(CoreTypedTests, FieldFactoriesAndDiagnostics)
@@ -119,5 +137,14 @@ namespace
 		EXPECT_NEAR(pde::CflNumber(g1, std::array<Real, 1> { Real { 2 } }, static_cast<Real>(0.05)), Real { 1 }, tol);
 		EXPECT_NEAR(pde::DiffusionNumber(g1, static_cast<Real>(0.1), static_cast<Real>(0.01)), static_cast<Real>(0.1), tol);
 		EXPECT_NEAR(pde::PecletNumber(g1, std::array<Real, 1> { Real { 2 } }, static_cast<Real>(0.5)), static_cast<Real>(0.4), tol);
+
+		// Contiguous 2D/3D PackFieldToVector & UnpackVectorToField
+		const auto g2c = pde::Grid2D<Real>::Uniform({ .min = Real { 0 }, .max = Real { 1 }, .count = 8 }, { .min = Real { 0 }, .max = Real { 1 }, .count = 4 });
+		const auto u2c = pde::MakeField<provider>(g2c, [](const Real x, const Real y) { return x + Real { 2 } * y; });
+		la::Vector<Real, provider> packed2(32);
+		pde::PackFieldToVector<2, Real, provider>(packed2.View(), u2c);
+		auto u2cOut = pde::MakeZeroField<provider>(g2c);
+		pde::UnpackVectorToField<2, Real, provider>(u2cOut, packed2.View());
+		EXPECT_LT(pde::LInfError(u2cOut, u2c), tol);
 	}
 }	 // namespace
