@@ -226,14 +226,10 @@ namespace pde
 		const RealT diff = ProblemDiffusion(problem);
 		constexpr bool isSym = isSymmetricLinearProblem<ProblemT>;
 
-		auto flatNext = AsFlatVectorView<dim, RealT, provider>(uNext);
-		const auto flatCurr = AsConstFlatVectorView<dim, RealT, provider>(uCurr);
-
 		if constexpr (std::is_same_v<TimeSchemeT, ImplicitEuler>)
 		{
 			ws.EnsureAllocated(problem.grid, 0);
-			auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
-			la::Copy(flatRhs, flatCurr);
+			ws.rhs.CopyFrom(uCurr);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, dt);
 
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
@@ -243,7 +239,8 @@ namespace pde
 				return;
 			}
 
-			la::Copy(flatNext, flatCurr);
+			if (uNext.Data() != uCurr.Data())
+				uNext.CopyFrom(uCurr);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
 				assert(false);
@@ -254,10 +251,9 @@ namespace pde
 		{
 			ws.EnsureAllocated(problem.grid, 0);
 			const RealT halfDt = RealT { 0.5 } * dt;
-			auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
 
 			EvaluateRhs<SpaceSchemeT>(ws.rhs, uCurr, problem, ws.spatialScratch);
-			la::ScaledMultiplyAdd(flatRhs, flatCurr, RealT { 1 }, halfDt);
+			AddEqualField<dim>(ws.rhs, uCurr, RealT { 1 }, halfDt);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, halfDt);
 
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
@@ -267,7 +263,8 @@ namespace pde
 				return;
 			}
 
-			la::Copy(flatNext, flatCurr);
+			if (uNext.Data() != uCurr.Data())
+				uNext.CopyFrom(uCurr);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
 				assert(false);
@@ -278,10 +275,8 @@ namespace pde
 		{
 			ws.EnsureAllocated(problem.grid, 1);
 			const RealT halfDt = RealT { 0.5 } * dt;
-			auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
-			auto flatMid = AsFlatVectorView<dim, RealT, provider>(ws.stage1);
 
-			la::Copy(flatRhs, flatCurr);
+			ws.rhs.CopyFrom(uCurr);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, halfDt);
 
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
@@ -291,7 +286,7 @@ namespace pde
 				return;
 			}
 
-			la::Copy(flatMid, flatCurr);
+			ws.stage1.CopyFrom(uCurr);
 			if (!linSys.Solve(ws.stage1, ws.rhs))
 			{
 				assert(false);
@@ -300,8 +295,8 @@ namespace pde
 
 			// u^{n+1} = 2 * u^{n+1/2} - u^n
 			if (uNext.Data() != uCurr.Data())
-				la::Copy(flatNext, flatCurr);
-			la::ScaledMultiplyAdd(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), RealT { 2 }, RealT { -1 });
+				uNext.CopyFrom(uCurr);
+			AddEqualField<dim>(uNext, ws.stage1, RealT { 2 }, RealT { -1 });
 		}
 		else if constexpr (isCompositeBdf2Scheme<TimeSchemeT>)
 		{
@@ -310,8 +305,6 @@ namespace pde
 
 			constexpr RealT gamma = CompositeBdf2Gamma<RealT>();
 			const RealT alpha = RealT { 0.5 } * gamma * dt;
-			auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
-			auto flatU1 = AsFlatVectorView<dim, RealT, provider>(ws.stage1);
 
 			// Factor (I - 0.5 * gamma * dt * L) ONCE for both stages
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
@@ -325,10 +318,10 @@ namespace pde
 			if constexpr (std::is_same_v<StageSolver, TrapezoidalRule>)
 			{
 				EvaluateRhs<SpaceSchemeT>(ws.rhs, uCurr, problem, ws.spatialScratch);
-				la::ScaledMultiplyAdd(flatRhs, flatCurr, RealT { 1 }, alpha);
+				AddEqualField<dim>(ws.rhs, uCurr, RealT { 1 }, alpha);
 				AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
-				la::Copy(flatU1, flatCurr);
+				ws.stage1.CopyFrom(uCurr);
 				if (!linSys.Solve(ws.stage1, ws.rhs))
 				{
 					assert(false);
@@ -337,19 +330,18 @@ namespace pde
 			}
 			else
 			{
-				auto flatMid = AsFlatVectorView<dim, RealT, provider>(ws.stage2);
-				la::Copy(flatRhs, flatCurr);
+				ws.rhs.CopyFrom(uCurr);
 				AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
-				la::Copy(flatMid, flatCurr);
+				ws.stage2.CopyFrom(uCurr);
 				if (!linSys.Solve(ws.stage2, ws.rhs))
 				{
 					assert(false);
 					return;
 				}
 
-				la::Copy(flatU1, flatCurr);
-				la::ScaledMultiplyAdd(flatU1, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2), RealT { 2 }, RealT { -1 });
+				ws.stage1.CopyFrom(uCurr);
+				AddEqualField<dim>(ws.stage1, ws.stage2, RealT { 2 }, RealT { -1 });
 			}
 
 			// Stage 2 (BDF2): (I - alpha * L) u^{n+1} = c1 * u1 + c0 * u^n + alpha * b_bc
@@ -357,11 +349,11 @@ namespace pde
 			constexpr RealT c1 = RealT { 1 } / denom;
 			constexpr RealT c0 = -((RealT { 1 } - gamma) * (RealT { 1 } - gamma)) / denom;
 
-			la::Copy(flatRhs, flatCurr);
-			la::ScaledMultiplyAdd(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), c1, c0);
+			ws.rhs.CopyFrom(uCurr);
+			AddEqualField<dim>(ws.rhs, ws.stage1, c1, c0);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
-			la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1));
+			uNext.CopyFrom(ws.stage1);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
 				assert(false);
@@ -375,7 +367,6 @@ namespace pde
 
 			constexpr RealT alphaCoeff = CompositeBdf3Alpha<RealT>();
 			const RealT alpha = alphaCoeff * dt;
-			auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
 
 			// Factor (I - alphaCoeff * dt * L) ONCE for all 3 stages
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
@@ -387,15 +378,13 @@ namespace pde
 
 			const auto advanceSubStage = [&](auto&& dst, const auto& src)
 			{
-				auto fDst = AsFlatVectorView<dim, RealT, provider>(dst);
-				const auto fSrc = AsConstFlatVectorView<dim, RealT, provider>(src);
 				if constexpr (std::is_same_v<StageSolver, TrapezoidalRule>)
 				{
 					EvaluateRhs<SpaceSchemeT>(ws.rhs, src, problem, ws.spatialScratch);
-					la::ScaledMultiplyAdd(flatRhs, fSrc, RealT { 1 }, alpha);
+					AddEqualField<dim>(ws.rhs, src, RealT { 1 }, alpha);
 					AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
-					la::Copy(fDst, fSrc);
+					dst.CopyFrom(src);
 					if (!linSys.Solve(dst, ws.rhs))
 					{
 						assert(false);
@@ -404,10 +393,10 @@ namespace pde
 				}
 				else
 				{
-					la::Copy(flatRhs, fSrc);
+					ws.rhs.CopyFrom(src);
 					AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
-					la::Copy(fDst, fSrc);
+					dst.CopyFrom(src);
 					if (!linSys.Solve(dst, ws.rhs))
 					{
 						assert(false);
@@ -415,7 +404,7 @@ namespace pde
 					}
 
 					// dst = 2 * dst - src
-					la::ScaledMultiplyAdd(fDst, fSrc, RealT { -1 }, RealT { 2 });
+					AddEqualField<dim>(dst, src, RealT { -1 }, RealT { 2 });
 				}
 			};
 
@@ -433,13 +422,13 @@ namespace pde
 			constexpr RealT c1 = RealT { 0.5 } * (RealT { 1 } - b2OverA2);
 			constexpr RealT c2 = RealT { 0.25 } * (RealT { 1 } + b2OverA2 + b1OverA);
 
-			la::Copy(flatRhs, flatCurr);
-			la::Scale(flatRhs, c0);
-			la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), c1);
-			la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2), c2);
+			ws.rhs.CopyFrom(uCurr);
+			ws.rhs.Scale(c0);
+			AddEqualField<dim>(ws.rhs, ws.stage1, c1);
+			AddEqualField<dim>(ws.rhs, ws.stage2, c2);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
-			la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2));
+			uNext.CopyFrom(ws.stage2);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
 				assert(false);
@@ -449,12 +438,11 @@ namespace pde
 		else if constexpr (std::is_same_v<TimeSchemeT, Bdf2>)
 		{
 			ws.EnsureAllocated(problem.grid, 2, true);
-			auto flatPrev = AsFlatVectorView<dim, RealT, provider>(ws.uPrev);
 
 			if (!ws.hasPrev)
 			{
 				// Save u^n into uPrev before computing u^1 via TrBdf2 (2nd-order L-stable bootstrap)
-				la::Copy(flatPrev, flatCurr);
+				ws.uPrev.CopyFrom(uCurr);
 				StepImplicit<TrBdf2, SpaceSchemeT>(uNext, uCurr, dt, problem, ws);
 				ws.dtPrev = dt;
 				ws.hasPrev = true;
@@ -468,13 +456,12 @@ namespace pde
 			const RealT cPrev = -(r * r) / ((RealT { 1 } + r) * alpha0);
 			const RealT effDt = dt / alpha0;
 
-			auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
-			la::Copy(flatRhs, flatCurr);
-			la::ScaledMultiplyAdd(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.uPrev), cPrev, cCurr);
+			ws.rhs.CopyFrom(uCurr);
+			AddEqualField<dim>(ws.rhs, ws.uPrev, cPrev, cCurr);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, effDt);
 
 			// Save u^n into uPrev before overwriting uNext (handles uNext aliasing uCurr!)
-			la::Copy(flatPrev, flatCurr);
+			ws.uPrev.CopyFrom(uCurr);
 
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, effDt))
@@ -483,7 +470,7 @@ namespace pde
 				return;
 			}
 
-			la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.uPrev));
+			uNext.CopyFrom(ws.uPrev);
 			if (!linSys.Solve(uNext, ws.rhs))
 			{
 				assert(false);
@@ -513,17 +500,15 @@ namespace pde
 
 			// Initial guess: k1 = k2 = L(u^n)
 			EvaluateRhs<SpaceSchemeT>(ws.stage1, uCurr, problem, ws.spatialScratch);
-			auto flatK2 = AsFlatVectorView<dim, RealT, provider>(ws.stage2);
-			auto flatTmp = AsFlatVectorView<dim, RealT, provider>(ws.stage3);
-			la::Copy(flatK2, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1));
+			ws.stage2.CopyFrom(ws.stage1);
 
 			// 28 block-GS sweeps reduce residual by (1/3)^28 < 4e-14 even for infinitely stiff modes
 			constexpr int maxSweeps = std::is_same_v<RealT, float> ? 14 : 28;
 			for (int sweep = 0; sweep < maxSweeps; ++sweep)
 			{
 				// (I - 0.25*dt*A) k1 = L(u^n + a12*dt*k2)
-				la::Copy(flatTmp, flatCurr);
-				la::ScaledMultiplyAddEqual(flatTmp, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2), a12 * dt);
+				ws.stage3.CopyFrom(uCurr);
+				AddEqualField<dim>(ws.stage3, ws.stage2, a12 * dt);
 				EvaluateRhs<SpaceSchemeT>(ws.rhs, ws.stage3, problem, ws.spatialScratch);
 				if (!linSys.Solve(ws.stage1, ws.rhs))
 				{
@@ -532,8 +517,8 @@ namespace pde
 				}
 
 				// (I - 0.25*dt*A) k2 = L(u^n + a21*dt*k1)
-				la::Copy(flatTmp, flatCurr);
-				la::ScaledMultiplyAddEqual(flatTmp, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), a21 * dt);
+				ws.stage3.CopyFrom(uCurr);
+				AddEqualField<dim>(ws.stage3, ws.stage1, a21 * dt);
 				EvaluateRhs<SpaceSchemeT>(ws.rhs, ws.stage3, problem, ws.spatialScratch);
 				if (!linSys.Solve(ws.stage2, ws.rhs))
 				{
@@ -543,9 +528,9 @@ namespace pde
 			}
 
 			if (uNext.Data() != uCurr.Data())
-				la::Copy(flatNext, flatCurr);
-			la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), RealT { 0.5 } * dt);
-			la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2), RealT { 0.5 } * dt);
+				uNext.CopyFrom(uCurr);
+			AddEqualField<dim>(uNext, ws.stage1, RealT { 0.5 } * dt);
+			AddEqualField<dim>(uNext, ws.stage2, RealT { 0.5 } * dt);
 		}
 		else if constexpr (isAdamsMoultonScheme<TimeSchemeT>)
 		{
@@ -561,10 +546,7 @@ namespace pde
 
 				// Shift f history right and evaluate f^n = L(u^n) into rhsHistory[0]
 				for (std::size_t k = std::min(ws.historyCount, numHist - 1); k > 0; --k)
-				{
-					auto dst = AsFlatVectorView<dim, RealT, provider>(ws.rhsHistory[k]);
-					la::Copy(dst, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[k - 1]));
-				}
+					ws.rhsHistory[k].CopyFrom(ws.rhsHistory[k - 1]);
 				EvaluateRhs<SpaceSchemeT>(ws.rhsHistory[0], uCurr, problem, ws.spatialScratch);
 
 				if (ws.historyCount + 1 < numHist)
@@ -577,26 +559,20 @@ namespace pde
 					return;
 				}
 
-				auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
-				la::Copy(flatRhs, flatCurr);
+				ws.rhs.CopyFrom(uCurr);
 				RealT bImplicit = 0;
 				if constexpr (order == 3)
 				{
 					bImplicit = (static_cast<RealT>(5) / static_cast<RealT>(12)) * dt;
-					la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[0]),
-											   (static_cast<RealT>(8) / static_cast<RealT>(12)) * dt);
-					la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[1]),
-											   (static_cast<RealT>(-1) / static_cast<RealT>(12)) * dt);
+					AddEqualField<dim>(ws.rhs, ws.rhsHistory[0], (static_cast<RealT>(8) / static_cast<RealT>(12)) * dt);
+					AddEqualField<dim>(ws.rhs, ws.rhsHistory[1], (static_cast<RealT>(-1) / static_cast<RealT>(12)) * dt);
 				}
 				else
 				{
 					bImplicit = (static_cast<RealT>(9) / static_cast<RealT>(24)) * dt;
-					la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[0]),
-											   (static_cast<RealT>(19) / static_cast<RealT>(24)) * dt);
-					la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[1]),
-											   (static_cast<RealT>(-5) / static_cast<RealT>(24)) * dt);
-					la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[2]),
-											   (static_cast<RealT>(1) / static_cast<RealT>(24)) * dt);
+					AddEqualField<dim>(ws.rhs, ws.rhsHistory[0], (static_cast<RealT>(19) / static_cast<RealT>(24)) * dt);
+					AddEqualField<dim>(ws.rhs, ws.rhsHistory[1], (static_cast<RealT>(-5) / static_cast<RealT>(24)) * dt);
+					AddEqualField<dim>(ws.rhs, ws.rhsHistory[2], (static_cast<RealT>(1) / static_cast<RealT>(24)) * dt);
 				}
 				AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, bImplicit);
 
@@ -607,7 +583,8 @@ namespace pde
 					return;
 				}
 
-				la::Copy(flatNext, flatCurr);
+				if (uNext.Data() != uCurr.Data())
+					uNext.CopyFrom(uCurr);
 				if (!linSys.Solve(uNext, ws.rhs))
 				{
 					assert(false);
@@ -627,12 +604,10 @@ namespace pde
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, subDt))
 					return false;
 
-				auto flatDst = AsFlatVectorView<dim, RealT, provider>(dst);
-				auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
-				la::Copy(flatDst, flatCurr);
+				dst.CopyFrom(uCurr);
 				for (std::size_t s = 0; s < nSub; ++s)
 				{
-					la::Copy(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(dst));
+					ws.rhs.CopyFrom(dst);
 					AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, subDt);
 					if (!linSys.Solve(dst, ws.rhs))
 						return false;
@@ -649,8 +624,8 @@ namespace pde
 			if constexpr (!isOrder3)
 			{
 				// u^{n+1} = 2 * u_2 - u_1 (2nd-order L-stable)
-				la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2));
-				la::ScaledMultiplyAdd(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), -1, 2);
+				uNext.CopyFrom(ws.stage2);
+				AddEqualField<dim>(uNext, ws.stage1, RealT { -1 }, RealT { 2 });
 			}
 			else
 			{
@@ -660,10 +635,10 @@ namespace pde
 					return;
 				}
 				// u^{n+1} = (8/3) * u_4 - 2 * u_2 + (1/3) * u_1 (3rd-order L-stable)
-				la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage3));
-				la::Scale(flatNext, static_cast<RealT>(8) / static_cast<RealT>(3));
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2), -2);
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), static_cast<RealT>(1) / static_cast<RealT>(3));
+				uNext.CopyFrom(ws.stage3);
+				uNext.Scale(static_cast<RealT>(8) / static_cast<RealT>(3));
+				AddEqualField<dim>(uNext, ws.stage2, RealT { -2 });
+				AddEqualField<dim>(uNext, ws.stage1, static_cast<RealT>(1) / static_cast<RealT>(3));
 			}
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, Sdirk32Adaptive>)
@@ -672,7 +647,7 @@ namespace pde
 			// Computes 3rd-order u3 and embedded 2nd-order uHat = e0*u0 + e1*u1 + e2*u2 with 1 factorization per substep.
 			ws.EnsureAllocated(problem.grid, 3);
 			if (uNext.Data() != uCurr.Data())
-				la::Copy(flatNext, flatCurr);
+				uNext.CopyFrom(uCurr);
 
 			constexpr RealT alphaCoeff = CompositeBdf3Alpha<RealT>();
 			constexpr RealT b1 = 1 - 3 * alphaCoeff;
@@ -693,9 +668,7 @@ namespace pde
 			constexpr RealT rtol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-6);
 			constexpr RealT safety = RealT { 0.9 };
 			const RealT minH = dt * static_cast<RealT>(1e-5);
-
-			auto flatRhs = AsFlatVectorView<dim, RealT, provider>(ws.rhs);
-			auto flatU3 = AsFlatVectorView<dim, RealT, provider>(ws.stage3);
+			const RealT sqrtCount = std::sqrt(static_cast<RealT>(FieldElementCount<dim>(uNext)));
 
 			RealT remaining = dt;
 			RealT h = dt;
@@ -712,15 +685,12 @@ namespace pde
 					return;
 				}
 
-				const auto flatCur = AsConstFlatVectorView<dim, RealT, provider>(uNext);
 				const auto advanceTr = [&](auto&& dst, const auto& src) -> bool
 				{
-					auto fDst = AsFlatVectorView<dim, RealT, provider>(dst);
-					const auto fSrc = AsConstFlatVectorView<dim, RealT, provider>(src);
 					EvaluateRhs<SpaceSchemeT>(ws.rhs, src, problem, ws.spatialScratch);
-					la::ScaledMultiplyAdd(flatRhs, fSrc, 1, alpha);
+					AddEqualField<dim>(ws.rhs, src, 1, alpha);
 					AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
-					la::Copy(fDst, fSrc);
+					dst.CopyFrom(src);
 					return linSys.Solve(dst, ws.rhs);
 				};
 
@@ -730,13 +700,13 @@ namespace pde
 					return;
 				}
 
-				la::Copy(flatRhs, flatCur);
-				la::Scale(flatRhs, c0);
-				la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), c1);
-				la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2), c2);
+				ws.rhs.CopyFrom(uNext);
+				ws.rhs.Scale(c0);
+				AddEqualField<dim>(ws.rhs, ws.stage1, c1);
+				AddEqualField<dim>(ws.rhs, ws.stage2, c2);
 				AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
-				la::Copy(flatU3, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2));
+				ws.stage3.CopyFrom(ws.stage2);
 				if (!linSys.Solve(ws.stage3, ws.rhs))
 				{
 					assert(false);
@@ -744,19 +714,18 @@ namespace pde
 				}
 
 				// Embedded error: rhs = u3 - (e0*u0 + e1*u1 + e2*u2)
-				la::Copy(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.stage3));
-				la::ScaledMultiplyAddEqual(flatRhs, flatCur, -e0);
-				la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.stage1), -e1);
-				la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<dim, RealT, provider>(ws.stage2), -e2);
+				ws.rhs.CopyFrom(ws.stage3);
+				AddEqualField<dim>(ws.rhs, uNext, -e0);
+				AddEqualField<dim>(ws.rhs, ws.stage1, -e1);
+				AddEqualField<dim>(ws.rhs, ws.stage2, -e2);
 
-				const RealT errNorm = la::EuclideanNorm(AsConstFlatVectorView<dim, RealT, provider>(ws.rhs))
-									/ std::sqrt(static_cast<RealT>(flatRhs.Size()));
-				const RealT uNorm = la::EuclideanNorm(flatCur) / std::sqrt(static_cast<RealT>(flatCur.Size()));
+				const RealT errNorm = ws.rhs.EuclideanNorm() / sqrtCount;
+				const RealT uNorm = uNext.EuclideanNorm() / sqrtCount;
 				const RealT tol = atol + rtol * uNorm;
 
 				if (errNorm <= tol || h <= minH)
 				{
-					la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.stage3));
+					uNext.CopyFrom(ws.stage3);
 					remaining -= h;
 				}
 

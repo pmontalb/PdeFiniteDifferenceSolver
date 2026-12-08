@@ -183,41 +183,142 @@ namespace pde
 			return field.View();
 	}
 
+	template<std::size_t DimT>
+	[[nodiscard]] constexpr bool IsContiguousField(const auto& field) noexcept
+	{
+		if constexpr (DimT == 1)
+			return field.Stride() == 1;
+		else if constexpr (DimT == 2)
+			return field.LeadingDimension() == field.Rows();
+		else
+			return field.StrideCol() == field.Rows() && field.StrideSlice() == field.Rows() * field.Cols();
+	}
+
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	[[nodiscard]] constexpr la::VectorView<RealT, ProviderT, la::Dynamic, 1> AsFlatVectorView(auto&& field) noexcept
 	{
+		assert(IsContiguousField<DimT>(field));
 		if constexpr (DimT == 1)
-		{
-			assert(field.Stride() == 1);
 			return la::VectorView<RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Size(), 1);
-		}
 		else if constexpr (DimT == 2)
-		{
-			assert(field.LeadingDimension() == field.Rows());
 			return la::VectorView<RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols(), 1);
-		}
 		else
-		{
 			return la::VectorView<RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols() * field.Slices(), 1);
-		}
 	}
 
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	[[nodiscard]] constexpr la::VectorView<const RealT, ProviderT, la::Dynamic, 1> AsConstFlatVectorView(const auto& field) noexcept
 	{
+		assert(IsContiguousField<DimT>(field));
 		if constexpr (DimT == 1)
-		{
-			assert(field.Stride() == 1);
 			return la::VectorView<const RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Size(), 1);
-		}
 		else if constexpr (DimT == 2)
-		{
-			assert(field.LeadingDimension() == field.Rows());
 			return la::VectorView<const RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols(), 1);
-		}
+		else
+			return la::VectorView<const RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols() * field.Slices(), 1);
+	}
+
+	template<std::size_t DimT, typename DstT, typename SrcT>
+	inline void AddEqualField(DstT&& dst, const SrcT& src, const typename std::remove_cvref_t<DstT>::ScalarType alpha,
+							  const typename std::remove_cvref_t<DstT>::ScalarType beta = typename std::remove_cvref_t<DstT>::ScalarType { 1 }) noexcept
+	{
+		using RealT = typename std::remove_cvref_t<DstT>::ScalarType;
+		if constexpr (DimT == 2)
+			dst.AddEqual(src, la::MatrixOperation::None, la::MatrixOperation::None, beta, alpha);
 		else
 		{
-			return la::VectorView<const RealT, ProviderT, la::Dynamic, 1>(field.Data(), field.Rows() * field.Cols() * field.Slices(), 1);
+			if (!la::IsEqual(beta, RealT { 1 }))
+				dst.Scale(beta);
+			dst.AddEqual(src, alpha);
+		}
+	}
+
+	template<std::size_t DimT>
+	[[nodiscard]] constexpr std::size_t FieldElementCount(const auto& field) noexcept
+	{
+		if constexpr (DimT == 1)
+			return field.Size();
+		else if constexpr (DimT == 2)
+			return field.Rows() * field.Cols();
+		else
+			return field.Rows() * field.Cols() * field.Slices();
+	}
+
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
+	inline void PackFieldToVector(la::VectorView<RealT, DomainT, la::Dynamic, 1> dst, const auto& src) noexcept
+	{
+		if (IsContiguousField<DimT>(src))
+		{
+			la::Copy(dst, AsConstFlatVectorView<DimT, RealT, DomainT>(src));
+			return;
+		}
+		if constexpr (DimT == 2)
+		{
+			const std::size_t rows = src.Rows();
+			const std::size_t cols = src.Cols();
+			const std::size_t ldSrc = src.LeadingDimension();
+			for (std::size_t j = 0; j < cols; ++j)
+			{
+				la::VectorView<RealT, DomainT, la::Dynamic, 1> dstCol(dst.Data() + j * rows, rows, 1);
+				const la::VectorView<const RealT, DomainT, la::Dynamic, 1> srcCol(src.Data() + j * ldSrc, rows, 1);
+				la::Copy(dstCol, srcCol);
+			}
+		}
+		else if constexpr (DimT == 3)
+		{
+			const std::size_t rows = src.Rows();
+			const std::size_t cols = src.Cols();
+			const std::size_t slices = src.Slices();
+			const std::size_t sColSrc = src.StrideCol();
+			const std::size_t sSliceSrc = src.StrideSlice();
+			for (std::size_t k = 0; k < slices; ++k)
+			{
+				for (std::size_t j = 0; j < cols; ++j)
+				{
+					la::VectorView<RealT, DomainT, la::Dynamic, 1> dstCol(dst.Data() + (j + k * cols) * rows, rows, 1);
+					const la::VectorView<const RealT, DomainT, la::Dynamic, 1> srcCol(src.Data() + j * sColSrc + k * sSliceSrc, rows, 1);
+					la::Copy(dstCol, srcCol);
+				}
+			}
+		}
+	}
+
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
+	inline void UnpackVectorToField(auto&& dst, const la::VectorView<const RealT, DomainT, la::Dynamic, 1> src) noexcept
+	{
+		if (IsContiguousField<DimT>(dst))
+		{
+			la::Copy(AsFlatVectorView<DimT, RealT, DomainT>(dst), src);
+			return;
+		}
+		if constexpr (DimT == 2)
+		{
+			const std::size_t rows = dst.Rows();
+			const std::size_t cols = dst.Cols();
+			const std::size_t ldDst = dst.LeadingDimension();
+			for (std::size_t j = 0; j < cols; ++j)
+			{
+				la::VectorView<RealT, DomainT, la::Dynamic, 1> dstCol(dst.Data() + j * ldDst, rows, 1);
+				const la::VectorView<const RealT, DomainT, la::Dynamic, 1> srcCol(src.Data() + j * rows, rows, 1);
+				la::Copy(dstCol, srcCol);
+			}
+		}
+		else if constexpr (DimT == 3)
+		{
+			const std::size_t rows = dst.Rows();
+			const std::size_t cols = dst.Cols();
+			const std::size_t slices = dst.Slices();
+			const std::size_t sColDst = dst.StrideCol();
+			const std::size_t sSliceDst = dst.StrideSlice();
+			for (std::size_t k = 0; k < slices; ++k)
+			{
+				for (std::size_t j = 0; j < cols; ++j)
+				{
+					la::VectorView<RealT, DomainT, la::Dynamic, 1> dstCol(dst.Data() + j * sColDst + k * sSliceDst, rows, 1);
+					const la::VectorView<const RealT, DomainT, la::Dynamic, 1> srcCol(src.Data() + (j + k * cols) * rows, rows, 1);
+					la::Copy(dstCol, srcCol);
+				}
+			}
 		}
 	}
 }	 // namespace pde

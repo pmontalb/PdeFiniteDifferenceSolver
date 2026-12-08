@@ -229,9 +229,10 @@ namespace pde
 						for (std::size_t j = 0; j < ny; ++j)
 							AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + j * sCol + k * sSlice, 1, h, velocity, diffusion, lowBc, highBc, alpha);
 
-					// Contiguous nx x (ny * nz) column-major view!
+					// Column-major view of nx x (ny * nz) with leading dimension sCol
+					assert(sSlice == sCol * ny);
 					la::DenseMatrixView<RealT, ProviderT, la::MatrixLayout::ColumnMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> matView(field.Data(), nx, ny * nz,
-																																					 nx);
+																																					 sCol);
 					if (!(_op.isPeriodic ? _cyclic.Solve(matView) : _tridiag.Solve(matView)))
 					{
 						assert(false);
@@ -327,8 +328,7 @@ namespace pde
 
 		const auto vel = ProblemVelocity(problem);
 		const RealT diff = ProblemDiffusion(problem);
-		auto flatNext = AsFlatVectorView<dim, RealT, provider>(uNext);
-		const auto flatCurr = AsConstFlatVectorView<dim, RealT, provider>(uCurr);
+		constexpr la::MemoryDomain domain = provider;
 
 		if constexpr (std::is_same_v<TimeSchemeT, PeacemanRachfordAdi>)
 		{
@@ -336,8 +336,8 @@ namespace pde
 			ws.EnsureAllocated(problem.grid, false);
 			const RealT halfDt = RealT { 0.5 } * dt;
 
-			AdiAxisSolver<RealT, provider> solverX {};
-			AdiAxisSolver<RealT, provider> solverY {};
+			AdiAxisSolver<RealT, domain> solverX {};
+			AdiAxisSolver<RealT, domain> solverY {};
 			if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), halfDt)
 				|| !solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), halfDt))
 			{
@@ -347,17 +347,15 @@ namespace pde
 
 			// Half-step 1: (I - 0.5*dt*Lx) u* = u^n + 0.5*dt*Ly(u^n)
 			ApplyDirectionalOperator<1, AdvScheme>(ws.bufA, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
-			auto flatA = AsFlatVectorView<2, RealT, provider>(ws.bufA);
-			la::ScaledMultiplyAdd(flatA, flatCurr, RealT { 1 }, halfDt);
+			AddEqualField<2>(ws.bufA, uCurr, RealT { 1 }, halfDt);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, halfDt, ws.gatherMat);
 
 			// Half-step 2: (I - 0.5*dt*Ly) u^{n+1} = u* + 0.5*dt*Lx(u*)
 			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufA, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
-			auto flatB = AsFlatVectorView<2, RealT, provider>(ws.bufB);
-			la::ScaledMultiplyAdd(flatB, AsConstFlatVectorView<2, RealT, provider>(ws.bufA), RealT { 1 }, halfDt);
+			AddEqualField<2>(ws.bufB, ws.bufA, RealT { 1 }, halfDt);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufB, problem.grid, vel[1], diff, problem.bc, halfDt, ws.gatherMat);
 
-			la::Copy(flatNext, AsConstFlatVectorView<2, RealT, provider>(ws.bufB));
+			uNext.CopyFrom(ws.bufB);
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, DouglasRachfordAdi>)
 		{
@@ -366,15 +364,13 @@ namespace pde
 
 			// y0 = u^n + dt * L(u^n)
 			EvaluateRhs<SpaceSchemeT>(ws.bufA, uCurr, problem, ws.spatialScratch);
-			auto flatY = AsFlatVectorView<dim, RealT, provider>(ws.bufA);
-			const auto flatLd = AsConstFlatVectorView<dim, RealT, provider>(ws.bufB);
-			la::ScaledMultiplyAdd(flatY, flatCurr, RealT { 1 }, dt);
+			AddEqualField<dim>(ws.bufA, uCurr, RealT { 1 }, dt);
 
 			// Sweep X
 			{
 				ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
-				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
-				AdiAxisSolver<RealT, provider> solverX {};
+				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
+				AdiAxisSolver<RealT, domain> solverX {};
 				if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha))
 				{
 					assert(false);
@@ -386,8 +382,8 @@ namespace pde
 			// Sweep Y
 			{
 				ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
-				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
-				AdiAxisSolver<RealT, provider> solverY {};
+				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
+				AdiAxisSolver<RealT, domain> solverY {};
 				if (!solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha))
 				{
 					assert(false);
@@ -400,8 +396,8 @@ namespace pde
 			if constexpr (dim == 3)
 			{
 				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
-				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
-				AdiAxisSolver<RealT, provider> solverZ {};
+				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
+				AdiAxisSolver<RealT, domain> solverZ {};
 				if (!solverZ.template Factor<AdvScheme>(problem.grid.Spacings(2), vel[2], diff, problem.bc.Low(2), problem.bc.High(2), alpha))
 				{
 					assert(false);
@@ -410,7 +406,7 @@ namespace pde
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}
 
-			la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.bufA));
+			uNext.CopyFrom(ws.bufA);
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, HundsdorferVerwerAdi>)
 		{
@@ -419,9 +415,9 @@ namespace pde
 			const RealT alpha = theta * dt;
 
 			// Factor axis solvers ONCE and reuse for both predictor and corrector sweeps
-			AdiAxisSolver<RealT, provider> solverX {};
-			AdiAxisSolver<RealT, provider> solverY {};
-			AdiAxisSolver<RealT, provider> solverZ {};
+			AdiAxisSolver<RealT, domain> solverX {};
+			AdiAxisSolver<RealT, domain> solverY {};
+			AdiAxisSolver<RealT, domain> solverZ {};
 			if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha)
 				|| !solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha))
 			{
@@ -437,59 +433,54 @@ namespace pde
 				}
 			}
 
-			auto flatY = AsFlatVectorView<dim, RealT, provider>(ws.bufA);
-			const auto flatLd = AsConstFlatVectorView<dim, RealT, provider>(ws.bufB);
-			auto flatY0 = AsFlatVectorView<dim, RealT, provider>(ws.bufC);
-			auto flatYPred = AsFlatVectorView<dim, RealT, provider>(ws.bufD);
-
 			// Predictor: y0 = u^n + dt * L(u^n)
 			EvaluateRhs<SpaceSchemeT>(ws.bufC, uCurr, problem, ws.spatialScratch);
-			la::ScaledMultiplyAdd(flatY0, flatCurr, RealT { 1 }, dt);
-			la::Copy(flatY, AsConstFlatVectorView<dim, RealT, provider>(ws.bufC));
+			AddEqualField<dim>(ws.bufC, uCurr, RealT { 1 }, dt);
+			ws.bufA.CopyFrom(ws.bufC);
 
 			// Predictor sweeps
 			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
-			la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
+			AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, alpha, ws.gatherMat);
 
 			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
-			la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
+			AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufA, problem.grid, vel[1], diff, problem.bc, alpha, ws.gatherMat);
 
 			if constexpr (dim == 3)
 			{
 				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
-				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
+				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}
 
 			// Save yPred = y_Dim
-			la::Copy(flatYPred, AsConstFlatVectorView<dim, RealT, provider>(ws.bufA));
+			ws.bufD.CopyFrom(ws.bufA);
 
 			// Corrector: yTilde0 = y0 + 0.5 * dt * (L(yPred) - L(u^n))
 			// Note: L(u^n) = (y0 - u^n) / dt, so yTilde0 = 0.5 * u^n + 0.5 * y0 + 0.5 * dt * L(yPred)
 			EvaluateRhs<SpaceSchemeT>(ws.bufA, ws.bufD, problem, ws.spatialScratch);
-			la::Scale(flatY, RealT { 0.5 } * dt);
-			la::ScaledMultiplyAddEqual(flatY, flatCurr, RealT { 0.5 });
-			la::ScaledMultiplyAddEqual(flatY, AsConstFlatVectorView<dim, RealT, provider>(ws.bufC), RealT { 0.5 });
+			ws.bufA.Scale(RealT { 0.5 } * dt);
+			AddEqualField<dim>(ws.bufA, uCurr, RealT { 0.5 });
+			AddEqualField<dim>(ws.bufA, ws.bufC, RealT { 0.5 });
 
 			// Corrector sweeps using the SAME factored axis solvers!
 			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
-			la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
+			AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, alpha, ws.gatherMat);
 
 			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
-			la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
+			AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufA, problem.grid, vel[1], diff, problem.bc, alpha, ws.gatherMat);
 
 			if constexpr (dim == 3)
 			{
 				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
-				la::ScaledMultiplyAddEqual(flatY, flatLd, -alpha);
+				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}
 
-			la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.bufA));
+			uNext.CopyFrom(ws.bufA);
 		}
 	}
 }	 // namespace pde

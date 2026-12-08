@@ -70,18 +70,15 @@ namespace pde
 	{
 		constexpr std::size_t dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
-		constexpr la::MemoryDomain provider = ProblemT::provider;
 
 		if constexpr (std::is_same_v<TimeSchemeT, Leapfrog>)
 		{
 			// Slot 0 stores u^{n-1}, slot 1 stores L(u^n)
 			ws.EnsureAllocated(problem.grid, 2);
-			auto flatPrev = AsFlatVectorView<dim, RealT, provider>(ws.rhsHistory[0]);
-			const auto flatCurr = AsConstFlatVectorView<dim, RealT, provider>(uCurr);
 
 			if (ws.historyCount == 0)
 			{
-				la::Copy(flatPrev, flatCurr);
+				ws.rhsHistory[0].CopyFrom(uCurr);
 				StepExplicitRk<Rk4, SpaceSchemeT>(uNext, uCurr, dt, problem, ws.startupWs);
 				ws.historyCount = 1;
 				return;
@@ -90,22 +87,20 @@ namespace pde
 			EvaluateRhs<SpaceSchemeT>(ws.rhsHistory[1], uCurr, problem, ws.startupWs.spatialScratch);
 
 			// Compute u^{n+1} = u^{n-1} + 2 * dt * L(u^n) while saving u^n -> u^{n-1} safely (even if uNext aliases uCurr)
-			auto flatNext = AsFlatVectorView<dim, RealT, provider>(uNext);
 			if (uNext.Data() == uCurr.Data())
 			{
 				// Use startupWs.stage as temp to hold u^n before overwriting uNext
 				ws.startupWs.EnsureAllocated(problem.grid, 2);
-				auto flatTmp = AsFlatVectorView<dim, RealT, provider>(ws.startupWs.stage);
-				la::Copy(flatTmp, flatCurr);
-				la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[0]));
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[1]), 2 * dt);
-				la::Copy(flatPrev, AsConstFlatVectorView<dim, RealT, provider>(ws.startupWs.stage));
+				ws.startupWs.stage.CopyFrom(uCurr);
+				uNext.CopyFrom(ws.rhsHistory[0]);
+				AddEqualField<dim>(uNext, ws.rhsHistory[1], 2 * dt);
+				ws.rhsHistory[0].CopyFrom(ws.startupWs.stage);
 			}
 			else
 			{
-				la::Copy(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[0]));
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[1]), 2 * dt);
-				la::Copy(flatPrev, flatCurr);
+				uNext.CopyFrom(ws.rhsHistory[0]);
+				AddEqualField<dim>(uNext, ws.rhsHistory[1], 2 * dt);
+				ws.rhsHistory[0].CopyFrom(uCurr);
 			}
 			return;
 		}
@@ -116,10 +111,7 @@ namespace pde
 
 			// Evaluate f^n = L(u^n) into slot 0 after shifting older history slots right (slot k holds f^{n-k})
 			for (std::size_t k = std::min(ws.historyCount, order - 1); k > 0; --k)
-			{
-				auto dst = AsFlatVectorView<dim, RealT, provider>(ws.rhsHistory[k]);
-				la::Copy(dst, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[k - 1]));
-			}
+				ws.rhsHistory[k].CopyFrom(ws.rhsHistory[k - 1]);
 			EvaluateRhs<SpaceSchemeT>(ws.rhsHistory[0], uCurr, problem, ws.startupWs.spatialScratch);
 
 			// Bootstrap the first (order - 1) steps with RK4 so global order stays exact
@@ -130,28 +122,26 @@ namespace pde
 				return;
 			}
 
-			auto flatNext = AsFlatVectorView<dim, RealT, provider>(uNext);
-			const auto flatCurr = AsConstFlatVectorView<dim, RealT, provider>(uCurr);
 			if (uNext.Data() != uCurr.Data())
-				la::Copy(flatNext, flatCurr);
+				uNext.CopyFrom(uCurr);
 
 			if constexpr (order == 2)
 			{
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[0]), RealT { 1.5 } * dt);
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[1]), RealT { -0.5 } * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[0], RealT { 1.5 } * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[1], RealT { -0.5 } * dt);
 			}
 			else if constexpr (order == 3)
 			{
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[0]), (static_cast<RealT>(23) / static_cast<RealT>(12)) * dt);
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[1]), (static_cast<RealT>(-16) / static_cast<RealT>(12)) * dt);
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[2]), (static_cast<RealT>(5) / static_cast<RealT>(12)) * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[0], (static_cast<RealT>(23) / static_cast<RealT>(12)) * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[1], (static_cast<RealT>(-16) / static_cast<RealT>(12)) * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[2], (static_cast<RealT>(5) / static_cast<RealT>(12)) * dt);
 			}
 			else
 			{
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[0]), (static_cast<RealT>(55) / static_cast<RealT>(24)) * dt);
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[1]), (static_cast<RealT>(-59) / static_cast<RealT>(24)) * dt);
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[2]), (static_cast<RealT>(37) / static_cast<RealT>(24)) * dt);
-				la::ScaledMultiplyAddEqual(flatNext, AsConstFlatVectorView<dim, RealT, provider>(ws.rhsHistory[3]), (static_cast<RealT>(-9) / static_cast<RealT>(24)) * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[0], (static_cast<RealT>(55) / static_cast<RealT>(24)) * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[1], (static_cast<RealT>(-59) / static_cast<RealT>(24)) * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[2], (static_cast<RealT>(37) / static_cast<RealT>(24)) * dt);
+				AddEqualField<dim>(uNext, ws.rhsHistory[3], (static_cast<RealT>(-9) / static_cast<RealT>(24)) * dt);
 			}
 		}
 	}

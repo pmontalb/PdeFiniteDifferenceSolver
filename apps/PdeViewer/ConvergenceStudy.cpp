@@ -410,7 +410,7 @@ namespace viewer
 
 				if (needSemiDiscreteRef)
 				{
-					err = pde::LInfError(pde::AsConstFlatVectorView<2, double, hostProvider>(u), pde::AsConstFlatVectorView<2, double, hostProvider>(ref2D));
+					err = pde::LInfError(u, ref2D);
 				}
 				else
 				{
@@ -460,7 +460,7 @@ namespace viewer
 																	  * std::sin(kTwoPi * (y - velY * tEnd));
 															 });
 					}
-					err = pde::LInfError(pde::AsConstFlatVectorView<2, double, hostProvider>(u), pde::AsConstFlatVectorView<2, double, hostProvider>(exact));
+					err = pde::LInfError(u, exact);
 				}
 			}
 			else
@@ -481,7 +481,7 @@ namespace viewer
 
 				for (std::size_t s = 0; s < nt; ++s)
 					stepFn(dt);
-				err = pde::LInfError(pde::AsConstFlatVectorView<3, double, hostProvider>(u), pde::AsConstFlatVectorView<3, double, hostProvider>(exact));
+				err = pde::LInfError(u, exact);
 			}
 
 			const double stepVal = (modeIdx == 0) ? dt : h;

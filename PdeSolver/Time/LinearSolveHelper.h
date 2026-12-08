@@ -152,10 +152,10 @@ namespace pde
 		// Solves A * x = b. x and b must be distinct for iterative solvers; x may contain an initial guess.
 		bool Solve(auto&& x, const auto& b) noexcept
 		{
-			auto flatX = AsFlatVectorView<DimT, RealT, ProviderT>(x);
-			const auto flatB = AsConstFlatVectorView<DimT, RealT, ProviderT>(b);
 			if constexpr (DimT == 1)
 			{
+				auto flatX = AsFlatVectorView<DimT, RealT, ProviderT>(x);
+				const auto flatB = AsConstFlatVectorView<DimT, RealT, ProviderT>(b);
 				if (_op1D.isPeriodic)
 					return _cyclicSolver.Solve(flatX, flatB);
 				else
@@ -170,10 +170,26 @@ namespace pde
 			{
 				if constexpr (la::OnHost<ProviderT>())
 				{
-					if constexpr (IsSymmetricT)
-						return _cgSolver.Solve(flatX, flatB);
-					else
-						return _bicgSolver.Solve(flatX, flatB);
+					const auto solveFlat = [&](auto&& vx, const auto& vb) noexcept -> bool
+					{
+						if constexpr (IsSymmetricT)
+							return _cgSolver.Solve(vx, vb);
+						else
+							return _bicgSolver.Solve(vx, vb);
+					};
+
+					if (IsContiguousField<DimT>(x) && IsContiguousField<DimT>(b))
+						return solveFlat(AsFlatVectorView<DimT, RealT, ProviderT>(x), AsConstFlatVectorView<DimT, RealT, ProviderT>(b));
+
+					const std::size_t nTotal = FieldElementCount<DimT>(x);
+					la::Vector<RealT, ProviderT> vecX(nTotal);
+					la::Vector<RealT, ProviderT> vecB(nTotal);
+					PackFieldToVector<DimT, RealT, ProviderT>(vecX.View(), x);
+					PackFieldToVector<DimT, RealT, ProviderT>(vecB.View(), b);
+					const bool ok = solveFlat(vecX.View(), vecB.View());
+					if (ok)
+						UnpackVectorToField<DimT, RealT, ProviderT>(x, vecX.View());
+					return ok;
 				}
 				else
 				{

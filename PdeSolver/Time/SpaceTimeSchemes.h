@@ -179,8 +179,7 @@ namespace pde
 				sweepX(ws.scratch, uCurr, RealT { 0.5 } * dt);
 				sweepY(uNext, ws.scratch, dt);
 				sweepX(ws.scratch, uNext, RealT { 0.5 } * dt);
-				auto flatNext = AsFlatVectorView<2, RealT, ProviderT>(uNext);
-				la::Copy(flatNext, AsConstFlatVectorView<2, RealT, ProviderT>(ws.scratch));
+				uNext.CopyFrom(ws.scratch);
 			}
 		}
 		else
@@ -217,8 +216,7 @@ namespace pde
 				sweepX(ws.scratch, uCurr, dt);
 				sweepY(uNext, ws.scratch, dt);
 				sweepZ(ws.scratch, uNext, dt);
-				auto flatNext = AsFlatVectorView<3, RealT, ProviderT>(uNext);
-				la::Copy(flatNext, AsConstFlatVectorView<3, RealT, ProviderT>(ws.scratch));
+				uNext.CopyFrom(ws.scratch);
 			}
 			else
 			{
@@ -228,8 +226,7 @@ namespace pde
 				sweepZ(ws.scratch, uNext, dt);
 				sweepY(uNext, ws.scratch, RealT { 0.5 } * dt);
 				sweepX(ws.scratch, uNext, RealT { 0.5 } * dt);
-				auto flatNext = AsFlatVectorView<3, RealT, ProviderT>(uNext);
-				la::Copy(flatNext, AsConstFlatVectorView<3, RealT, ProviderT>(ws.scratch));
+				uNext.CopyFrom(ws.scratch);
 			}
 		}
 	}

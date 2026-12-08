@@ -63,12 +63,12 @@ namespace pde
 	[[nodiscard]] auto LInfError(const CompVecT& computed, const RefVecT& reference) noexcept
 	{
 		using RealT = typename std::remove_cvref_t<CompVecT>::ScalarType;
-		constexpr auto provider = std::remove_cvref_t<CompVecT>::DomainValue;
+		constexpr auto domain = std::remove_cvref_t<CompVecT>::DomainValue;
 		static_assert(std::is_same_v<RealT, typename std::remove_cvref_t<RefVecT>::ScalarType>);
-		static_assert(provider == std::remove_cvref_t<RefVecT>::DomainValue);
+		static_assert(domain == std::remove_cvref_t<RefVecT>::DomainValue);
 		assert(computed.Size() == reference.Size());
 
-		if constexpr (la::OnHost<provider>())
+		if constexpr (la::OnHost<domain>())
 		{
 			RealT maxErr = RealT { 0 };
 			for (std::size_t i = 0; i < computed.Size(); ++i)
@@ -77,9 +77,63 @@ namespace pde
 		}
 		else
 		{
-			const la::Vector<RealT, la::host::defaultHostDomain> hostComp(computed);
-			const la::Vector<RealT, la::host::defaultHostDomain> hostRef(reference);
-			return LInfError(hostComp, hostRef);
+			la::Vector<RealT, domain> diff(computed.Size());
+			la::Copy(diff.View(), computed);
+			la::ScaledMultiplyAddEqual(diff.View(), reference, RealT { -1 });
+			return diff.AbsoluteMaximum();
+		}
+	}
+
+	template<la::IsMatrix CompMatT, la::IsMatrix RefMatT>
+	[[nodiscard]] auto LInfError(const CompMatT& computed, const RefMatT& reference) noexcept
+	{
+		using RealT = typename std::remove_cvref_t<CompMatT>::ScalarType;
+		constexpr auto domain = std::remove_cvref_t<CompMatT>::DomainValue;
+		static_assert(std::is_same_v<RealT, typename std::remove_cvref_t<RefMatT>::ScalarType>);
+		static_assert(domain == std::remove_cvref_t<RefMatT>::DomainValue);
+		assert(computed.Rows() == reference.Rows() && computed.Cols() == reference.Cols());
+
+		if constexpr (la::OnHost<domain>())
+		{
+			RealT maxErr = RealT { 0 };
+			for (std::size_t j = 0; j < computed.Cols(); ++j)
+				for (std::size_t i = 0; i < computed.Rows(); ++i)
+					maxErr = std::max(maxErr, std::abs(computed(i, j) - reference(i, j)));
+			return maxErr;
+		}
+		else
+		{
+			la::Matrix<RealT, domain> diff(computed.Rows(), computed.Cols());
+			diff.CopyFrom(computed);
+			diff.AddEqual(reference, la::MatrixOperation::None, la::MatrixOperation::None, RealT { -1 }, RealT { 1 });
+			return diff.AbsoluteMaximum();
+		}
+	}
+
+	template<la::IsTensor CompTenT, la::IsTensor RefTenT>
+	[[nodiscard]] auto LInfError(const CompTenT& computed, const RefTenT& reference) noexcept
+	{
+		using RealT = typename std::remove_cvref_t<CompTenT>::ScalarType;
+		constexpr auto domain = std::remove_cvref_t<CompTenT>::DomainValue;
+		static_assert(std::is_same_v<RealT, typename std::remove_cvref_t<RefTenT>::ScalarType>);
+		static_assert(domain == std::remove_cvref_t<RefTenT>::DomainValue);
+		assert(computed.Rows() == reference.Rows() && computed.Cols() == reference.Cols() && computed.Slices() == reference.Slices());
+
+		if constexpr (la::OnHost<domain>())
+		{
+			RealT maxErr = RealT { 0 };
+			for (std::size_t k = 0; k < computed.Slices(); ++k)
+				for (std::size_t j = 0; j < computed.Cols(); ++j)
+					for (std::size_t i = 0; i < computed.Rows(); ++i)
+						maxErr = std::max(maxErr, std::abs(computed(i, j, k) - reference(i, j, k)));
+			return maxErr;
+		}
+		else
+		{
+			la::Tensor<RealT, domain, la::TensorLayout::RowColSlice> diff(computed.Rows(), computed.Cols(), computed.Slices());
+			diff.CopyFrom(computed);
+			diff.AddEqual(reference, RealT { -1 });
+			return diff.AbsoluteMaximum();
 		}
 	}
 

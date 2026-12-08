@@ -57,7 +57,7 @@ namespace
 		pde::Solver<decltype(prob), pde::Central2, pde::PeacemanRachfordAdi> solver(prob);
 		solver.Advance(u, pde::TimeGrid<double>::Uniform(0.0, tEnd, 40));
 		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-		const double err = pde::LInfError(pde::AsConstFlatVectorView<2, double, hostProvider>(u), pde::AsConstFlatVectorView<2, double, hostProvider>(exact));
+		const double err = pde::LInfError(u, exact);
 		std::cout << "[heat2d]    n=" << n << "x" << n << "  Linf=" << err << "  time=" << ms << " ms\n";
 	}
 
@@ -78,7 +78,7 @@ namespace
 		pde::Solver<decltype(prob), pde::Central2, pde::DouglasRachfordAdi> solver(prob);
 		solver.Advance(u, pde::TimeGrid<double>::Uniform(0.0, tEnd, 30));
 		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-		const double err = pde::LInfError(pde::AsConstFlatVectorView<3, double, hostProvider>(u), pde::AsConstFlatVectorView<3, double, hostProvider>(exact));
+		const double err = pde::LInfError(u, exact);
 		std::cout << "[heat3d]    n=" << n << "^3  Linf=" << err << "  time=" << ms << " ms\n";
 	}
 

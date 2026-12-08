@@ -93,9 +93,6 @@ namespace pde
 		std::array<RealT, DimT> zeroVel {};
 		zeroVel.fill(RealT { 0 });
 
-		auto flatNext = AsFlatVectorView<DimT, RealT, ProviderT>(uNext);
-		const auto flatCurr = AsConstFlatVectorView<DimT, RealT, ProviderT>(uCurr);
-
 		if constexpr (std::is_same_v<TimeSchemeT, ImexArk2>)
 		{
 			ws.EnsureAllocated(problem.grid, false);
@@ -103,12 +100,6 @@ namespace pde
 			constexpr RealT gamma = ImexArk2Gamma<RealT>();
 			constexpr RealT delta = RealT { 1 } - RealT { 1 } / (RealT { 2 } * gamma);
 			const RealT alpha = gamma * dt;
-
-			auto flatRhs = AsFlatVectorView<DimT, RealT, ProviderT>(ws.rhs);
-			const auto flatF0 = AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.f0);
-			const auto flatF1 = AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.f1);
-			const auto flatG1 = AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.g1);
-			auto flatU1 = AsFlatVectorView<DimT, RealT, ProviderT>(ws.u1);
 
 			// Factor pure symmetric diffusion operator (I - gamma * dt * D * L) ONCE for both stages
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
@@ -120,11 +111,11 @@ namespace pde
 
 			// Stage 1: (I - gamma*dt*G) u1 = u^n + gamma*dt*F(u^n) + gamma*dt*b_bc
 			EvaluateExplicitPart<SpaceSchemeT>(ws.f0, uCurr, problem, ws.spatialScratch);
-			la::Copy(flatRhs, flatCurr);
-			la::ScaledMultiplyAddEqual(flatRhs, flatF0, alpha);
+			ws.rhs.CopyFrom(uCurr);
+			AddEqualField<DimT>(ws.rhs, ws.f0, alpha);
 			AddBoundaryRhs<Central2>(ws.rhs, problem.grid, zeroVel, problem.diffusion, problem.bc, alpha);
 
-			la::Copy(flatU1, flatCurr);
+			ws.u1.CopyFrom(uCurr);
 			if (!diffSys.Solve(ws.u1, ws.rhs))
 			{
 				assert(false);
@@ -135,13 +126,13 @@ namespace pde
 			EvaluateExplicitPart<SpaceSchemeT>(ws.f1, ws.u1, problem, ws.spatialScratch);
 			EvaluateImplicitPart<SpaceSchemeT>(ws.g1, ws.u1, problem, ws.spatialScratch);
 
-			la::Copy(flatRhs, flatCurr);
-			la::ScaledMultiplyAddEqual(flatRhs, flatF0, delta * dt);
-			la::ScaledMultiplyAddEqual(flatRhs, flatF1, (RealT { 1 } - delta) * dt);
-			la::ScaledMultiplyAddEqual(flatRhs, flatG1, (RealT { 1 } - gamma) * dt);
+			ws.rhs.CopyFrom(uCurr);
+			AddEqualField<DimT>(ws.rhs, ws.f0, delta * dt);
+			AddEqualField<DimT>(ws.rhs, ws.f1, (RealT { 1 } - delta) * dt);
+			AddEqualField<DimT>(ws.rhs, ws.g1, (RealT { 1 } - gamma) * dt);
 			AddBoundaryRhs<Central2>(ws.rhs, problem.grid, zeroVel, problem.diffusion, problem.bc, alpha);
 
-			la::Copy(flatNext, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.u1));
+			uNext.CopyFrom(ws.u1);
 			if (!diffSys.Solve(uNext, ws.rhs))
 			{
 				assert(false);
@@ -151,12 +142,10 @@ namespace pde
 		else if constexpr (std::is_same_v<TimeSchemeT, ImexSbdf2>)
 		{
 			ws.EnsureAllocated(problem.grid, true);
-			auto flatPrev = AsFlatVectorView<DimT, RealT, ProviderT>(ws.uPrev);
-			auto flatFPrev = AsFlatVectorView<DimT, RealT, ProviderT>(ws.fPrev);
 
 			if (!ws.hasPrev)
 			{
-				la::Copy(flatPrev, flatCurr);
+				ws.uPrev.CopyFrom(uCurr);
 				EvaluateExplicitPart<SpaceSchemeT>(ws.fPrev, uCurr, problem, ws.spatialScratch);
 				StepImex<ImexArk2, SpaceSchemeT>(uNext, uCurr, dt, problem, ws);
 				ws.dtPrev = dt;
@@ -173,16 +162,15 @@ namespace pde
 
 			EvaluateExplicitPart<SpaceSchemeT>(ws.f0, uCurr, problem, ws.spatialScratch);
 
-			auto flatRhs = AsFlatVectorView<DimT, RealT, ProviderT>(ws.rhs);
-			la::Copy(flatRhs, flatCurr);
-			la::ScaledMultiplyAdd(flatRhs, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.uPrev), cPrev, cCurr);
-			la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.f0), effDt * (RealT { 1 } + r));
-			la::ScaledMultiplyAddEqual(flatRhs, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.fPrev), -effDt * r);
+			ws.rhs.CopyFrom(uCurr);
+			AddEqualField<DimT>(ws.rhs, ws.uPrev, cPrev, cCurr);
+			AddEqualField<DimT>(ws.rhs, ws.f0, effDt * (RealT { 1 } + r));
+			AddEqualField<DimT>(ws.rhs, ws.fPrev, -effDt * r);
 			AddBoundaryRhs<Central2>(ws.rhs, problem.grid, zeroVel, problem.diffusion, problem.bc, effDt);
 
 			// Update history before solving (handles uNext aliasing uCurr)
-			la::Copy(flatPrev, flatCurr);
-			la::Copy(flatFPrev, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.f0));
+			ws.uPrev.CopyFrom(uCurr);
+			ws.fPrev.CopyFrom(ws.f0);
 
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
 			if (!diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, effDt))
@@ -191,7 +179,7 @@ namespace pde
 				return;
 			}
 
-			la::Copy(flatNext, AsConstFlatVectorView<DimT, RealT, ProviderT>(ws.uPrev));
+			uNext.CopyFrom(ws.uPrev);
 			if (!diffSys.Solve(uNext, ws.rhs))
 			{
 				assert(false);

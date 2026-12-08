@@ -104,9 +104,7 @@ namespace
 			gpuSolver.Advance(uGpu, timeGrid);
 
 			auto uGpuHost = CopyMatToHost(uGpu);
-			EXPECT_LT(pde::LInfError(pde::AsConstFlatVectorView<2, float, hostProvider>(uHost),
-									 pde::AsConstFlatVectorView<2, float, hostProvider>(uGpuHost)),
-					  1e-5f);
+			EXPECT_LT(pde::LInfError(uHost, uGpuHost), 1e-5f);
 		}
 
 		// 3D Central2 periodic diffusion (double)
@@ -128,9 +126,7 @@ namespace
 			gpuSolver.Advance(uGpu, timeGrid);
 
 			auto uGpuHost = CopyTenToHost(uGpu);
-			EXPECT_LT(pde::LInfError(pde::AsConstFlatVectorView<3, double, hostProvider>(uHost),
-									 pde::AsConstFlatVectorView<3, double, hostProvider>(uGpuHost)),
-					  1e-12);
+			EXPECT_LT(pde::LInfError(uHost, uGpuHost), 1e-12);
 		}
 	}
 

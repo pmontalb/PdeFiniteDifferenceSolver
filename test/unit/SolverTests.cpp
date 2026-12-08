@@ -248,8 +248,7 @@ namespace
 				auto u = pde::MakeField<hostProvider>(grid, [](const double x, const double y) { return std::sin(twoPi * x) * std::sin(twoPi * y); });
 				pde::Solver<decltype(problem), pde::Central2, TimeSchemeT> solver(problem);
 				solver.Advance(u, pde::TimeGrid<double>::Uniform(0.0, tEnd, nSteps));
-				return pde::LInfError(pde::AsConstFlatVectorView<2, double, hostProvider>(u.View()),
-									  pde::AsConstFlatVectorView<2, double, hostProvider>(exact.View()));
+				return pde::LInfError(u.View(), exact.View());
 			};
 
 			EXPECT_GT(MeasureRate(run2D.template operator()<pde::PeacemanRachfordAdi>(16), run2D.template operator()<pde::PeacemanRachfordAdi>(32)), 1.95);
@@ -282,8 +281,7 @@ namespace
 													  { return std::sin(twoPi * x) * std::sin(twoPi * y) * std::sin(twoPi * z); });
 				pde::Solver<decltype(problem), pde::Central2, TimeSchemeT> solver(problem);
 				solver.Advance(u, pde::TimeGrid<double>::Uniform(0.0, tEnd, nSteps));
-				return pde::LInfError(pde::AsConstFlatVectorView<3, double, hostProvider>(u.View()),
-									  pde::AsConstFlatVectorView<3, double, hostProvider>(exact.View()));
+				return pde::LInfError(u.View(), exact.View());
 			};
 
 			EXPECT_GT(MeasureRate(run3D.template operator()<pde::DouglasRachfordAdi>(10), run3D.template operator()<pde::DouglasRachfordAdi>(20)), 1.9);
@@ -350,5 +348,62 @@ namespace
 		solver.Advance(bufA, pde::TimeGrid<float>::Uniform(0.0f, 0.05f, 5),
 					   [&](const std::size_t /*step*/, const float /*t*/, const auto& /*view*/) { ++observedCount; });
 		EXPECT_EQ(observedCount, 6U);
+	}
+
+	TEST(SolverTests, PaddedNonMultipleGrid2DAnd3D)
+	{
+		// n = 11 is not a multiple of 2, 4, or 8, forcing SIMD row padding on SSE2, AVX2, and AVX-512.
+		constexpr std::size_t n = 11;
+		constexpr double diff = 0.02;
+		constexpr double tEnd = 0.05;
+
+		// 2D periodic heat (SspRk3 + ImplicitEuler)
+		{
+			const auto grid = pde::Grid2D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = n }, { .min = 0.0, .max = 1.0, .count = n });
+			const pde::ParabolicPde2D<double, hostProvider> problem {
+				.grid = grid,
+				.diffusion = diff,
+				.bc = pde::BoundarySet2D<double>::Periodic()
+			};
+			const double lambda = 2.0 * DiscreteDiffusionEigenvalue1D(diff, n);
+			const auto exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y)
+															{ return std::exp(lambda * tEnd) * std::sin(twoPi * x) * std::sin(twoPi * y); });
+
+			auto uRk = pde::MakeField<hostProvider>(grid, [](const double x, const double y) { return std::sin(twoPi * x) * std::sin(twoPi * y); });
+			pde::Solver<decltype(problem), pde::Central2, pde::SspRk3> rkSolver(problem);
+			rkSolver.Advance(uRk, pde::TimeGrid<double>::Uniform(0.0, tEnd, 20));
+			EXPECT_LT(pde::LInfError(uRk, exact), 1e-6);
+
+			auto uImp = pde::MakeField<hostProvider>(grid, [](const double x, const double y) { return std::sin(twoPi * x) * std::sin(twoPi * y); });
+			pde::Solver<decltype(problem), pde::Central2, pde::ImplicitEuler> impSolver(problem);
+			impSolver.Advance(uImp, pde::TimeGrid<double>::Uniform(0.0, tEnd, 20));
+			EXPECT_LT(pde::LInfError(uImp, exact), 5e-3);
+		}
+
+		// 3D periodic heat (SspRk3 + DouglasRachfordAdi)
+		{
+			const auto grid = pde::Grid3D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = n }, { .min = 0.0, .max = 1.0, .count = n },
+															{ .min = 0.0, .max = 1.0, .count = n });
+			const pde::ParabolicPde3D<double, hostProvider> problem {
+				.grid = grid,
+				.diffusion = diff,
+				.bc = pde::BoundarySet3D<double>::Periodic()
+			};
+			const double lambda = 3.0 * DiscreteDiffusionEigenvalue1D(diff, n);
+			const auto exact = pde::MakeField<hostProvider>(grid, [&](const double x, const double y, const double z)
+															{ return std::exp(lambda * tEnd) * std::sin(twoPi * x) * std::sin(twoPi * y) * std::sin(twoPi * z); });
+
+			auto uRk = pde::MakeField<hostProvider>(grid, [](const double x, const double y, const double z)
+													{ return std::sin(twoPi * x) * std::sin(twoPi * y) * std::sin(twoPi * z); });
+			pde::Solver<decltype(problem), pde::Central2, pde::SspRk3> rkSolver(problem);
+			rkSolver.Advance(uRk, pde::TimeGrid<double>::Uniform(0.0, tEnd, 20));
+			EXPECT_LT(pde::LInfError(uRk, exact), 1e-6);
+
+			auto uAdi = pde::MakeField<hostProvider>(grid, [](const double x, const double y, const double z)
+													 { return std::sin(twoPi * x) * std::sin(twoPi * y) * std::sin(twoPi * z); });
+			pde::Solver<decltype(problem), pde::Central2, pde::DouglasRachfordAdi> adiSolver(problem);
+			adiSolver.Advance(uAdi, pde::TimeGrid<double>::Uniform(0.0, tEnd, 20));
+			EXPECT_LT(pde::LInfError(uAdi, exact), 5e-4);
+		}
 	}
 }	 // namespace
