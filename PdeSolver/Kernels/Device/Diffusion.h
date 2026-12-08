@@ -16,36 +16,30 @@
 
 namespace pde::device::kernel
 {
-	template<std::floating_point RealT, std::size_t OrderT = 2, bool AccumulateT = false>
-		requires (OrderT == 2 || OrderT == 4)
+	template<typename RealT, std::size_t OrderT = 2, bool AccumulateT = false>
 	void ApplyDiffusion1D(RealT* const __restrict rhs, const RealT* const __restrict u, const RealT* const __restrict dSpacingsX, const Grid1D<RealT>& grid,
 						  const RealT coeff, const BoundarySet1D<RealT>& bc) noexcept;
 
-	template<std::floating_point RealT, std::size_t OrderT = 2, bool AccumulateT = false>
-		requires (OrderT == 2 || OrderT == 4)
+	template<typename RealT, std::size_t OrderT = 2, bool AccumulateT = false>
 	void ApplyDiffusion2D(RealT* const __restrict rhs, const std::size_t ldRhs, const RealT* const __restrict u, const std::size_t ldU,
 						  const RealT* const __restrict dSpacingsX, const RealT* const __restrict dSpacingsY, const Grid2D<RealT>& grid, const RealT coeff,
 						  const BoundarySet2D<RealT>& bc) noexcept;
 
-	template<std::floating_point RealT, std::size_t OrderT = 2, bool AccumulateT = false>
-		requires (OrderT == 2 || OrderT == 4)
+	template<typename RealT, std::size_t OrderT = 2, bool AccumulateT = false>
 	void ApplyDiffusion3D(RealT* const __restrict rhs, const std::size_t strideColRhs, const std::size_t strideSliceRhs, const RealT* const __restrict u,
 						  const std::size_t strideColU, const std::size_t strideSliceU, const RealT* const __restrict dSpacingsX,
 						  const RealT* const __restrict dSpacingsY, const RealT* const __restrict dSpacingsZ, const Grid3D<RealT>& grid, const RealT coeff,
 						  const BoundarySet3D<RealT>& bc) noexcept;
 
-	template<std::floating_point RealT, typename AdvSchemeT = Central2>
-		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
+	template<typename RealT, typename AdvSchemeT = Central2>
 	void AddBoundaryRhs1D(RealT* const __restrict rhs, const Grid1D<RealT>& grid, const RealT velocity, const RealT diffusion, const BoundarySet1D<RealT>& bc,
 						  const RealT scale) noexcept;
 
-	template<std::floating_point RealT, typename AdvSchemeT = Central2>
-		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
+	template<typename RealT, typename AdvSchemeT = Central2>
 	void AddBoundaryRhs2D(RealT* const __restrict rhs, const std::size_t ldRhs, const Grid2D<RealT>& grid, const std::array<RealT, 2>& velocity, const RealT diffusion,
 						  const BoundarySet2D<RealT>& bc, const RealT scale) noexcept;
 
-	template<std::floating_point RealT, typename AdvSchemeT = Central2>
-		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
+	template<typename RealT, typename AdvSchemeT = Central2>
 	void AddBoundaryRhs3D(RealT* const __restrict rhs, const std::size_t strideColRhs, const std::size_t strideSliceRhs, const Grid3D<RealT>& grid,
 						  const std::array<RealT, 3>& velocity, const RealT diffusion, const BoundarySet3D<RealT>& bc, const RealT scale) noexcept;
 

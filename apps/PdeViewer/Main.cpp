@@ -988,6 +988,7 @@ namespace
 int main(const int argc, char** const argv)
 {
 	bool captureDocs = false;
+	bool captureGifs = false;
 	std::filesystem::path captureDir = "docs/images";
 	for (int i = 1; i < argc; ++i)
 	{
@@ -998,16 +999,23 @@ int main(const int argc, char** const argv)
 			if (i + 1 < argc && argv[i + 1][0] != '-')
 				captureDir = argv[++i];
 		}
+		else if (arg == "--capture-gifs")
+		{
+			captureGifs = true;
+			if (i + 1 < argc && argv[i + 1][0] != '-')
+				captureDir = argv[++i];
+		}
 	}
 
-	if (captureDocs)
+	const bool offscreenCapture = captureDocs || captureGifs;
+	if (offscreenCapture)
 		std::filesystem::create_directories(captureDir);
 
 	ImVis::App app({ .title = "PdeViewer — Interactive 1D / 2D / 3D PDE Lab",
-					 .width = captureDocs ? 1440 : 1680,
-					 .height = captureDocs ? 840 : 980,
-					 .vsync = !captureDocs,
-					 .visible = !captureDocs });
+					 .width = captureGifs ? 1280 : (captureDocs ? 1440 : 1680),
+					 .height = captureGifs ? 750 : (captureDocs ? 840 : 980),
+					 .vsync = !offscreenCapture,
+					 .visible = !offscreenCapture });
 	if (!app.IsValid())
 		return 1;
 
@@ -1101,6 +1109,23 @@ int main(const int argc, char** const argv)
 	std::size_t docShotIdx = 0;
 	int docShotFrames = 0;
 
+	struct GifShot
+	{
+		int tabIndex;
+		std::string filename;
+		int totalFrames;
+		int stepsPerFrame;
+	};
+	const std::array<GifShot, 4> gifShots {
+		GifShot { 0, "burgers_1d_comparison.gif", 45, 3 },
+		GifShot { 3, "wave_2d.gif", 45, 2 },
+		GifShot { 7, "advdiff_2d_comparison.gif", 45, 2 },
+		GifShot { 8, "heat_3d.gif", 36, 1 }
+	};
+	std::size_t gifShotIdx = 0;
+	int gifWarmupFrames = 0;
+	std::size_t gifLastRecordedCount = 0;
+
 	if (captureDocs)
 	{
 		// 1. Burgers 1D: WENO5-Z vs Central2 (shock capturing vs Gibbs oscillations)
@@ -1142,12 +1167,38 @@ int main(const int argc, char** const argv)
 		convStudy.dirty = true;
 	}
 
+	if (captureGifs)
+	{
+		// 1. Burgers 1D: WENO5-Z vs Central2
+		hyp1D.compare = true;
+		hyp1D.a.cfg.pdeKind = PdeKind::Burgers;
+		hyp1D.a.cfg.init.kindIdx = static_cast<std::size_t>(InitKind::Sine);
+		hyp1D.a.cfg.spaceChoice = 0; // WENO5-Z
+		hyp1D.b.cfg = hyp1D.a.cfg;
+		hyp1D.b.cfg.spaceChoice = 9; // Central2
+		hyp1D.Reset();
+
+		// 2. Wave 2D: symmetric Gaussian concentric ring wavefront
+		wave2D.compare = false;
+		wave2D.a.cfg.init.kindIdx = static_cast<std::size_t>(InitKind::Gaussian);
+		wave2D.a.cfg.init.width = 0.08;
+		wave2D.Reset();
+
+		// 3. Advection-Diffusion 2D: Hundsdorfer-Verwer ADI vs Douglas-Rachford ADI
+		advDiff2D.compare = true;
+		advDiff2D.Reset();
+
+		// 4. Parabolic 3D: Double Peak orthogonal slices + GPU ray-marched volume
+		heat3D.Reset();
+	}
+
 	ImVis::Camera3D camSlice = ImVis::Camera3D::View(-35.0f, 28.0f, 3.2f);
 	ImVis::Camera3D camVol = ImVis::Camera3D::View(-40.0f, 25.0f, 3.2f);
 
 	int activeTab = 0;
-	bool playing = !captureDocs;
+	bool playing = !offscreenCapture;
 	int stepsPerFrame = 2;
+	int gifFps = 20;
 	bool showContours = true;
 	ImVis::Colormap cmap = ImVis::Colormap::Parula;
 	double sliceX = 0.5;
@@ -1209,7 +1260,39 @@ int main(const int argc, char** const argv)
 
 	app.Run([&](const ImVis::FrameContext&)
 	{
-		const int forcedTab = (captureDocs && docShotIdx < docShots.size()) ? docShots[docShotIdx].tabIndex : -1;
+		const auto toggleGifRecording = [&]()
+		{
+			if (app.IsRecording())
+			{
+				const std::size_t frames = app.RecordedFrameCount();
+				app.StopRecording();
+				exportStatus = std::format("Saved pde_viewer.gif ({} frames)", frames);
+			}
+			else
+			{
+				app.StartRecording("pde_viewer.gif", gifFps);
+				exportStatus = "Recording pde_viewer.gif...";
+			}
+		};
+
+		if (!offscreenCapture)
+		{
+			if (ImVis::IsShortcutPressed(ImGuiKey_S))
+			{
+				app.RequestScreenshot("pde_viewer.png");
+				exportStatus = "Saved pde_viewer.png";
+			}
+			if (ImVis::IsShortcutPressed(ImGuiKey_R) || ImVis::IsKeyPressed(ImGuiKey_F9))
+			{
+				toggleGifRecording();
+			}
+		}
+
+		int forcedTab = -1;
+		if (captureDocs && docShotIdx < docShots.size())
+			forcedTab = docShots[docShotIdx].tabIndex;
+		else if (captureGifs && gifShotIdx < gifShots.size())
+			forcedTab = gifShots[gifShotIdx].tabIndex;
 		if (forcedTab >= 0)
 			activeTab = forcedTab;
 		ImVis::MainMenuBar([&]()
@@ -1220,6 +1303,10 @@ int main(const int argc, char** const argv)
 				{
 					app.RequestScreenshot("pde_viewer.png");
 					exportStatus = "Saved pde_viewer.png";
+				}
+				if (ImVis::MenuItem(app.IsRecording() ? "Stop GIF Recording" : "Record GIF (pde_viewer.gif)", "Ctrl+R / F9"))
+				{
+					toggleGifRecording();
 				}
 				ImVis::Separator();
 				if (ImVis::MenuItem("Quit", "Alt+F4"))
@@ -1398,6 +1485,11 @@ int main(const int argc, char** const argv)
 			ImVis::ColormapPicker("Colormap", cmap);
 			ImVis::Checkbox("Overlay Contours", showContours);
 
+			ImVis::SeparatorText("Export");
+			ImVis::Slider("GIF FPS", gifFps, 5, 60);
+			if (ImVis::Button(app.IsRecording() ? "Stop GIF Recording (Ctrl+R)" : "Record GIF (Ctrl+R)"))
+				toggleGifRecording();
+
 			if (!exportStatus.empty())
 			{
 				ImVis::Separator();
@@ -1546,6 +1638,50 @@ int main(const int argc, char** const argv)
 				docShotFrames = 0;
 			}
 			else if (docShotIdx >= docShots.size() && docShotFrames >= 2)
+			{
+				app.RequestClose();
+			}
+		}
+
+		if (captureGifs)
+		{
+			if (gifShotIdx < gifShots.size())
+			{
+				const auto& shot = gifShots[gifShotIdx];
+				if (!app.IsRecording())
+				{
+					++gifWarmupFrames;
+					if (gifWarmupFrames >= 4)
+					{
+						const auto outPath = captureDir / shot.filename;
+						std::printf("Recording %s (%d frames)...\n", outPath.string().c_str(), shot.totalFrames);
+						std::fflush(stdout);
+						app.StartRecording(outPath, gifFps);
+						gifLastRecordedCount = 0;
+						gifWarmupFrames = 0;
+					}
+				}
+				else
+				{
+					const std::size_t recCount = app.RecordedFrameCount();
+					if (static_cast<int>(recCount) >= shot.totalFrames)
+					{
+						app.StopRecording();
+						std::printf("Saved %s (%zu frames)\n", (captureDir / shot.filename).string().c_str(), recCount);
+						std::fflush(stdout);
+						++gifShotIdx;
+						gifLastRecordedCount = 0;
+						gifWarmupFrames = 0;
+					}
+					else if (recCount > gifLastRecordedCount)
+					{
+						gifLastRecordedCount = recCount;
+						for (int s = 0; s < shot.stepsPerFrame; ++s)
+							stepActiveTab();
+					}
+				}
+			}
+			else
 			{
 				app.RequestClose();
 			}

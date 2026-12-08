@@ -328,11 +328,12 @@ namespace pde::device::kernel
 		}
 	}	 // namespace
 
-	template<std::floating_point RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT, bool AccumulateT>
-		requires (OrderT == 3 || OrderT == 5 || OrderT == 9)
+	template<typename RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT, bool AccumulateT>
 	void ApplyWeno1D(RealT* const __restrict rhs, const RealT* const __restrict u, const Grid1D<RealT>& grid, const RealT velocity,
 					 const BoundarySet1D<RealT>& bc) noexcept
 	{
+		static_assert(std::floating_point<RealT>);
+		static_assert(OrderT == 3 || OrderT == 5 || OrderT == 9);
 		const std::size_t n = grid.Count(0);
 		constexpr unsigned int block = 256;
 		const unsigned int gridDim = static_cast<unsigned int>((n + block - 1) / block);
@@ -340,11 +341,12 @@ namespace pde::device::kernel
 																							bc.High(0));
 	}
 
-	template<std::floating_point RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT, bool AccumulateT>
-		requires (OrderT == 3 || OrderT == 5 || OrderT == 9)
+	template<typename RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT, bool AccumulateT>
 	void ApplyWeno2D(RealT* const __restrict rhs, const std::size_t ldRhs, const RealT* const __restrict u, const std::size_t ldU, const Grid2D<RealT>& grid,
 					 const std::array<RealT, 2>& velocity, const BoundarySet2D<RealT>& bc) noexcept
 	{
+		static_assert(std::floating_point<RealT>);
+		static_assert(OrderT == 3 || OrderT == 5 || OrderT == 9);
 		const std::size_t nx = grid.Count(0);
 		const std::size_t ny = grid.Count(1);
 		const dim3 block(16, 16);
@@ -354,12 +356,13 @@ namespace pde::device::kernel
 																							bc.High(0), bc.Low(1), bc.High(1));
 	}
 
-	template<std::floating_point RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT, bool AccumulateT>
-		requires (OrderT == 3 || OrderT == 5 || OrderT == 9)
+	template<typename RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT, bool AccumulateT>
 	void ApplyWeno3D(RealT* const __restrict rhs, const std::size_t strideColRhs, const std::size_t strideSliceRhs, const RealT* const __restrict u,
 					 const std::size_t strideColU, const std::size_t strideSliceU, const Grid3D<RealT>& grid, const std::array<RealT, 3>& velocity,
 					 const BoundarySet3D<RealT>& bc) noexcept
 	{
+		static_assert(std::floating_point<RealT>);
+		static_assert(OrderT == 3 || OrderT == 5 || OrderT == 9);
 		const std::size_t nx = grid.Count(0);
 		const std::size_t ny = grid.Count(1);
 		const std::size_t nz = grid.Count(2);

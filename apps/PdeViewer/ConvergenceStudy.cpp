@@ -485,7 +485,7 @@ namespace viewer
 			}
 
 			const double stepVal = (modeIdx == 0) ? dt : h;
-			const bool isStable = std::isfinite(err) && err > 0.0 && err < 1e4;
+			const bool isStable = la::IsValid(err) && err > 0.0 && err < 1e4;
 			res.samples.push_back({ .n = nVal, .step = stepVal, .err = err, .stable = isStable });
 			if (isStable)
 			{

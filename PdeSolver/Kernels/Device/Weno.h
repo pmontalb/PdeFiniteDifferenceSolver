@@ -14,18 +14,15 @@
 
 namespace pde::device::kernel
 {
-	template<std::floating_point RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
-		requires (OrderT == 3 || OrderT == 5 || OrderT == 9)
+	template<typename RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
 	void ApplyWeno1D(RealT* const __restrict rhs, const RealT* const __restrict u, const Grid1D<RealT>& grid, const RealT velocity,
 					 const BoundarySet1D<RealT>& bc) noexcept;
 
-	template<std::floating_point RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
-		requires (OrderT == 3 || OrderT == 5 || OrderT == 9)
+	template<typename RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
 	void ApplyWeno2D(RealT* const __restrict rhs, const std::size_t ldRhs, const RealT* const __restrict u, const std::size_t ldU, const Grid2D<RealT>& grid,
 					 const std::array<RealT, 2>& velocity, const BoundarySet2D<RealT>& bc) noexcept;
 
-	template<std::floating_point RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
-		requires (OrderT == 3 || OrderT == 5 || OrderT == 9)
+	template<typename RealT, std::size_t OrderT, WenoWeighting WeightingT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
 	void ApplyWeno3D(RealT* const __restrict rhs, const std::size_t strideColRhs, const std::size_t strideSliceRhs, const RealT* const __restrict u,
 					 const std::size_t strideColU, const std::size_t strideSliceU, const Grid3D<RealT>& grid, const std::array<RealT, 3>& velocity,
 					 const BoundarySet3D<RealT>& bc) noexcept;

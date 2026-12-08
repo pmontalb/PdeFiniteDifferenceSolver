@@ -20,6 +20,15 @@ A modern C++20 finite-difference PDE solver library for **1D, 2D, and 3D** time-
 ![Convergence Order Log2-Log2 Linear Regression](docs/images/convergence_order.png)
 *Built-in **Convergence Order** tab measuring empirical temporal and spatial convergence rates across all 1D, 2D, and 3D PDEs with OLS linear regression slope `p` and `R^2` fit.*
 
+### Animated Showcase (`--capture-gifs`)
+| 1D Inviscid Burgers (Animated) | 2D Wave Equation (Animated) |
+| :---: | :---: |
+| ![1D Burgers WENO5-Z vs Central2 GIF](docs/images/burgers_1d_comparison.gif) | ![2D Wave Gaussian Ring GIF](docs/images/wave_2d.gif) |
+
+| 2D Advection-Diffusion ADI (Animated) | 3D Parabolic Heat (Animated) |
+| :---: | :---: |
+| ![2D Advection-Diffusion ADI Comparison GIF](docs/images/advdiff_2d_comparison.gif) | ![3D Parabolic Heat Slice3D and VolShow GIF](docs/images/heat_3d.gif) |
+
 ---
 
 ## Supported PDEs
@@ -101,5 +110,8 @@ ctest --test-dir cmake-build-clang-release --output-on-failure
 ./cmake-build-clang-release/apps/PdeViewer
 
 # Regenerate README screenshots offscreen (hidden OpenGL window, no GUI popup)
-./cmake-build-clang-release/apps/PdeViewer --capture-docs docs/images
+./cmake-build-clang-release/bin/PdeViewer --capture-docs docs/images
+
+# Regenerate README animated GIFs offscreen (hidden OpenGL window, no GUI popup)
+./cmake-build-clang-release/bin/PdeViewer --capture-gifs docs/images
 ```

@@ -15,23 +15,22 @@
 
 namespace pde::device::kernel
 {
-	template<std::floating_point RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
-		requires (!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>)
-	void ApplyAdvection1D(RealT* const __restrict rhs, const RealT* const __restrict u, const RealT* const __restrict dSpacingsX, const Grid1D<RealT>& grid,
-						  const RealT velocity, const BoundarySet1D<RealT>& bc) noexcept;
+	namespace detail
+	{
+		template<typename RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
+		void ApplyAdvection1D(RealT* const __restrict rhs, const RealT* const __restrict u, const RealT* const __restrict dSpacingsX, const Grid1D<RealT>& grid,
+							  const RealT velocity, const BoundarySet1D<RealT>& bc) noexcept;
 
-	template<std::floating_point RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
-		requires (!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>)
-	void ApplyAdvection2D(RealT* const __restrict rhs, const std::size_t ldRhs, const RealT* const __restrict u, const std::size_t ldU,
-						  const RealT* const __restrict dSpacingsX, const RealT* const __restrict dSpacingsY, const Grid2D<RealT>& grid,
-						  const std::array<RealT, 2>& velocity, const BoundarySet2D<RealT>& bc) noexcept;
+		template<typename RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
+		void ApplyAdvection2D(RealT* const __restrict rhs, const std::size_t ldRhs, const RealT* const __restrict u, const std::size_t ldU,
+							  const RealT* const __restrict dSpacingsX, const RealT* const __restrict dSpacingsY, const Grid2D<RealT>& grid,
+							  const std::array<RealT, 2>& velocity, const BoundarySet2D<RealT>& bc) noexcept;
 
-	template<std::floating_point RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
-		requires (!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>)
-	void ApplyAdvection3D(RealT* const __restrict rhs, const std::size_t strideColRhs, const std::size_t strideSliceRhs, const RealT* const __restrict u,
-						  const std::size_t strideColU, const std::size_t strideSliceU, const RealT* const __restrict dSpacingsX,
-						  const RealT* const __restrict dSpacingsY, const RealT* const __restrict dSpacingsZ, const Grid3D<RealT>& grid,
-						  const std::array<RealT, 3>& velocity, const BoundarySet3D<RealT>& bc) noexcept;
+		template<typename RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
+		void ApplyAdvection3D(RealT* const __restrict rhs, const std::size_t strideColRhs, const std::size_t strideSliceRhs, const RealT* const __restrict u,
+							  const std::size_t strideColU, const std::size_t strideSliceU, const RealT* const __restrict dSpacingsX,
+							  const RealT* const __restrict dSpacingsY, const RealT* const __restrict dSpacingsZ, const Grid3D<RealT>& grid,
+							  const std::array<RealT, 3>& velocity, const BoundarySet3D<RealT>& bc) noexcept;
 
 #define PDE_EXTERN_ADV_SCHEME_123(RealT, SchemeT, FluxT, AccT)                                                                                                   \
 	extern template void ApplyAdvection1D<RealT, SchemeT, FluxT, AccT>(RealT* const __restrict, const RealT* const __restrict, const RealT* const __restrict,    \
@@ -73,6 +72,35 @@ namespace pde::device::kernel
 
 #undef PDE_EXTERN_ADV_FOR_REAL
 #undef PDE_EXTERN_ADV_SCHEME_123
+	}	 // namespace detail
+
+	template<std::floating_point RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
+		requires (!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>)
+	inline void ApplyAdvection1D(RealT* const __restrict rhs, const RealT* const __restrict u, const RealT* const __restrict dSpacingsX, const Grid1D<RealT>& grid,
+								 const RealT velocity, const BoundarySet1D<RealT>& bc) noexcept
+	{
+		detail::ApplyAdvection1D<RealT, AdvSchemeT, FluxTypeT, AccumulateT>(rhs, u, dSpacingsX, grid, velocity, bc);
+	}
+
+	template<std::floating_point RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
+		requires (!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>)
+	inline void ApplyAdvection2D(RealT* const __restrict rhs, const std::size_t ldRhs, const RealT* const __restrict u, const std::size_t ldU,
+								 const RealT* const __restrict dSpacingsX, const RealT* const __restrict dSpacingsY, const Grid2D<RealT>& grid,
+								 const std::array<RealT, 2>& velocity, const BoundarySet2D<RealT>& bc) noexcept
+	{
+		detail::ApplyAdvection2D<RealT, AdvSchemeT, FluxTypeT, AccumulateT>(rhs, ldRhs, u, ldU, dSpacingsX, dSpacingsY, grid, velocity, bc);
+	}
+
+	template<std::floating_point RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
+		requires (!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>)
+	inline void ApplyAdvection3D(RealT* const __restrict rhs, const std::size_t strideColRhs, const std::size_t strideSliceRhs, const RealT* const __restrict u,
+								 const std::size_t strideColU, const std::size_t strideSliceU, const RealT* const __restrict dSpacingsX,
+								 const RealT* const __restrict dSpacingsY, const RealT* const __restrict dSpacingsZ, const Grid3D<RealT>& grid,
+								 const std::array<RealT, 3>& velocity, const BoundarySet3D<RealT>& bc) noexcept
+	{
+		detail::ApplyAdvection3D<RealT, AdvSchemeT, FluxTypeT, AccumulateT>(rhs, strideColRhs, strideSliceRhs, u, strideColU, strideSliceU, dSpacingsX, dSpacingsY,
+																		dSpacingsZ, grid, velocity, bc);
+	}
 }	 // namespace pde::device::kernel
 
 #else

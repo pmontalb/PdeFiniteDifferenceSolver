@@ -171,23 +171,26 @@ namespace pde
 		{
 		}
 
+#ifdef PDE_USE_CUDA
 		void EnsureGridSpacings(const Grid<DimT, RealT>& grid) noexcept
 			requires (!la::OnHost<ProviderT>())
 		{
 			if (deviceSpacings[0].Empty())
 			{
-#ifdef PDE_USE_CUDA
 				for (std::size_t d = 0; d < DimT; ++d)
 				{
 					const auto& s = grid.Spacings(d);
 					deviceSpacings[d] = la::Vector<RealT, ProviderT>(s.size());
 					(void)cudaMemcpy(deviceSpacings[d].Data(), s.data(), s.size() * sizeof(RealT), cudaMemcpyHostToDevice);
 				}
-#else
-				(void)grid;
-#endif
 			}
 		}
+#else
+		void EnsureGridSpacings(const Grid<DimT, RealT>&) noexcept
+			requires (!la::OnHost<ProviderT>())
+		{
+		}
+#endif
 	};
 
 	template<typename DiffSchemeT, bool AccumulateT = false, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
