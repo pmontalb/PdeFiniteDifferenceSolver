@@ -6,6 +6,7 @@ target_link_libraries(PdeSolver INTERFACE LinearAlgebra)
 
 if (PDE_USE_CUDA)
 	add_library(PdeSolverCudaKernels STATIC
+			Kernels/Device/Adi.cu
 			Kernels/Device/Diffusion.cu
 			Kernels/Device/Advection.cu
 			Kernels/Device/Eno.cu

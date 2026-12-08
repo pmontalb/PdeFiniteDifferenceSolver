@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PdeSolver/Core/FieldTypes.h"
+#include "PdeSolver/Kernels/Device/Adi.h"
 #include "PdeSolver/Space/SparseAssembly.h"
 #include "PdeSolver/Space/SpatialOperator.h"
 #include "PdeSolver/Time/LinearSolveHelper.h"
@@ -74,67 +75,84 @@ namespace pde
 	};
 
 	// Applies the 1D directional operator L_axis(u) along axis AxisT (0=x, 1=y, 2=z) on a 2D/3D field.
-	template<std::size_t AxisT, typename AdvSchemeT, std::size_t DimT, std::floating_point RealT>
+	template<std::size_t AxisT, typename AdvSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	inline void ApplyDirectionalOperator(auto&& out, const auto& u, const Grid<DimT, RealT>& grid, const RealT velocity, const RealT diffusion,
-										 const BoundarySet<DimT, RealT>& bc, std::vector<RealT>& lineBuf) noexcept
+										 const BoundarySet<DimT, RealT>& bc, SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
-		constexpr la::MemoryDomain provider = std::remove_cvref_t<decltype(out)>::DomainValue;
-		static_assert(la::OnHost<provider>(), "Host directional operator requires a host provider");
-		const auto& h = grid.Spacings(AxisT);
-		const std::size_t n = grid.Count(AxisT);
-		if (lineBuf.size() < n + 2)
-			lineBuf.resize(n + 2);
-
-		const auto evalLine = [&](RealT* const dst, const std::size_t strideDst, const RealT* const src, const std::size_t strideSrc)
+		if constexpr (la::OnHost<ProviderT>())
 		{
-			host::kernel::FillGhostCells1D<RealT, 1>(lineBuf.data(), src, n, strideSrc, h.front(), h.back(), bc.Low(AxisT), bc.High(AxisT));
-			host::kernel::DiffusionCentral2_1D<RealT, false>(dst, strideDst, lineBuf.data(), h.data(), n, diffusion);
-			if (!la::IsEqual(velocity, RealT { 0 }))
+			const auto& h = grid.Spacings(AxisT);
+			const std::size_t n = grid.Count(AxisT);
+			if (scratch.lineBuf.size() < n + 2)
+				scratch.lineBuf.resize(n + 2);
+
+			const auto evalLine = [&](RealT* const dst, const std::size_t strideDst, const RealT* const src, const std::size_t strideSrc)
 			{
-				if constexpr (std::is_same_v<AdvSchemeT, Central2>)
-					host::kernel::AdvectionCentral2_1D<RealT, true>(dst, strideDst, lineBuf.data(), h.data(), n, velocity);
+				host::kernel::FillGhostCells1D<RealT, 1>(scratch.lineBuf.data(), src, n, strideSrc, h.front(), h.back(), bc.Low(AxisT), bc.High(AxisT));
+				host::kernel::DiffusionCentral2_1D<RealT, false>(dst, strideDst, scratch.lineBuf.data(), h.data(), n, diffusion);
+				if (!la::IsEqual(velocity, RealT { 0 }))
+				{
+					if constexpr (std::is_same_v<AdvSchemeT, Central2>)
+						host::kernel::AdvectionCentral2_1D<RealT, true>(dst, strideDst, scratch.lineBuf.data(), h.data(), n, velocity);
+					else
+						host::kernel::AdvectionUpwind1_1D<RealT, true>(dst, strideDst, scratch.lineBuf.data(), h.data(), n, velocity);
+				}
+			};
+
+			if constexpr (DimT == 2)
+			{
+				const std::size_t nx = grid.Count(0);
+				const std::size_t ny = grid.Count(1);
+				if constexpr (AxisT == 0)
+				{
+					for (std::size_t j = 0; j < ny; ++j)
+						evalLine(out.Data() + j * out.LeadingDimension(), 1, u.Data() + j * u.LeadingDimension(), 1);
+				}
 				else
-					host::kernel::AdvectionUpwind1_1D<RealT, true>(dst, strideDst, lineBuf.data(), h.data(), n, velocity);
-			}
-		};
-
-		if constexpr (DimT == 2)
-		{
-			const std::size_t nx = grid.Count(0);
-			const std::size_t ny = grid.Count(1);
-			if constexpr (AxisT == 0)
-			{
-				for (std::size_t j = 0; j < ny; ++j)
-					evalLine(out.Data() + j * out.LeadingDimension(), 1, u.Data() + j * u.LeadingDimension(), 1);
+				{
+					for (std::size_t i = 0; i < nx; ++i)
+						evalLine(out.Data() + i, out.LeadingDimension(), u.Data() + i, u.LeadingDimension());
+				}
 			}
 			else
 			{
-				for (std::size_t i = 0; i < nx; ++i)
-					evalLine(out.Data() + i, out.LeadingDimension(), u.Data() + i, u.LeadingDimension());
+				const std::size_t nx = grid.Count(0);
+				const std::size_t ny = grid.Count(1);
+				const std::size_t nz = grid.Count(2);
+				if constexpr (AxisT == 0)
+				{
+					for (std::size_t k = 0; k < nz; ++k)
+						for (std::size_t j = 0; j < ny; ++j)
+							evalLine(out.Data() + j * out.StrideCol() + k * out.StrideSlice(), 1, u.Data() + j * u.StrideCol() + k * u.StrideSlice(), 1);
+				}
+				else if constexpr (AxisT == 1)
+				{
+					for (std::size_t k = 0; k < nz; ++k)
+						for (std::size_t i = 0; i < nx; ++i)
+							evalLine(out.Data() + i + k * out.StrideSlice(), out.StrideCol(), u.Data() + i + k * out.StrideSlice(), u.StrideCol());
+				}
+				else
+				{
+					for (std::size_t j = 0; j < ny; ++j)
+						for (std::size_t i = 0; i < nx; ++i)
+							evalLine(out.Data() + i + j * out.StrideCol(), out.StrideSlice(), u.Data() + i + j * u.StrideCol(), u.StrideSlice());
+				}
 			}
 		}
 		else
 		{
-			const std::size_t nx = grid.Count(0);
-			const std::size_t ny = grid.Count(1);
-			const std::size_t nz = grid.Count(2);
-			if constexpr (AxisT == 0)
+			scratch.EnsureGridSpacings(grid);
+			if constexpr (DimT == 2)
 			{
-				for (std::size_t k = 0; k < nz; ++k)
-					for (std::size_t j = 0; j < ny; ++j)
-						evalLine(out.Data() + j * out.StrideCol() + k * out.StrideSlice(), 1, u.Data() + j * u.StrideCol() + k * u.StrideSlice(), 1);
-			}
-			else if constexpr (AxisT == 1)
-			{
-				for (std::size_t k = 0; k < nz; ++k)
-					for (std::size_t i = 0; i < nx; ++i)
-						evalLine(out.Data() + i + k * out.StrideSlice(), out.StrideCol(), u.Data() + i + k * u.StrideSlice(), u.StrideCol());
+				device::kernel::ApplyDirectionalOperator2D<RealT, AdvSchemeT, AxisT>(
+					out.Data(), out.LeadingDimension(), u.Data(), u.LeadingDimension(), scratch.deviceSpacings[AxisT].Data(), grid.Count(0), grid.Count(1),
+					velocity, diffusion, bc.Low(AxisT), bc.High(AxisT));
 			}
 			else
 			{
-				for (std::size_t j = 0; j < ny; ++j)
-					for (std::size_t i = 0; i < nx; ++i)
-						evalLine(out.Data() + i + j * out.StrideCol(), out.StrideSlice(), u.Data() + i + j * u.StrideCol(), u.StrideSlice());
+				device::kernel::ApplyDirectionalOperator3D<RealT, AdvSchemeT, AxisT>(
+					out.Data(), out.StrideCol(), out.StrideSlice(), u.Data(), u.StrideCol(), u.StrideSlice(), scratch.deviceSpacings[AxisT].Data(),
+					grid.Count(0), grid.Count(1), grid.Count(2), velocity, diffusion, bc.Low(AxisT), bc.High(AxisT));
 			}
 		}
 	}
@@ -171,8 +189,16 @@ namespace pde
 
 				if constexpr (AxisT == 0)
 				{
-					for (std::size_t j = 0; j < ny; ++j)
-						AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + j * ld, 1, h, velocity, diffusion, lowBc, highBc, alpha);
+					if constexpr (la::OnHost<ProviderT>())
+					{
+						for (std::size_t j = 0; j < ny; ++j)
+							AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + j * ld, 1, h, velocity, diffusion, lowBc, highBc, alpha);
+					}
+					else
+					{
+						device::kernel::AddAxisBoundaryRhs2D<RealT, AdvSchemeT, 0>(field.Data(), ld, h.front(), h.back(), nx, ny, velocity, diffusion, lowBc,
+																				   highBc, alpha);
+					}
 
 					if (!(_op.isPeriodic ? _cyclic.Solve(field) : _tridiag.Solve(field)))
 					{
@@ -184,28 +210,57 @@ namespace pde
 				}
 				else
 				{
-					for (std::size_t i = 0; i < nx; ++i)
-						AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + i, ld, h, velocity, diffusion, lowBc, highBc, alpha);
-
-					if (!_op.isPeriodic && ld == nx)
+					if constexpr (la::OnHost<ProviderT>())
 					{
-						// Direct row-major view along Y (zero transpose, SIMD SolveRowWise!)
-						la::DenseMatrixView<RealT, ProviderT, la::MatrixLayout::RowMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> rowView(field.Data(), ny, nx, nx);
-						if (!_tridiag.Solve(rowView))
+						for (std::size_t i = 0; i < nx; ++i)
+							AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + i, ld, h, velocity, diffusion, lowBc, highBc, alpha);
+					}
+					else
+					{
+						device::kernel::AddAxisBoundaryRhs2D<RealT, AdvSchemeT, 1>(field.Data(), ld, h.front(), h.back(), nx, ny, velocity, diffusion, lowBc,
+																				   highBc, alpha);
+					}
+
+					if constexpr (la::OnHost<ProviderT>())
+					{
+						if (!_op.isPeriodic && ld == nx)
 						{
-							// LCOV_EXCL_START
-							assert(false);
-							return;
-							// LCOV_EXCL_STOP
+							// Direct row-major view along Y (zero transpose, SIMD SolveRowWise!)
+							la::DenseMatrixView<RealT, ProviderT, la::MatrixLayout::RowMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> rowView(field.Data(), ny, nx, nx);
+							if (!_tridiag.Solve(rowView))
+							{
+								// LCOV_EXCL_START
+								assert(false);
+								return;
+								// LCOV_EXCL_STOP
+							}
+						}
+						else
+						{
+							if (gatherMat.Rows() != ny || gatherMat.Cols() != nx)
+								gatherMat = la::Matrix<RealT, ProviderT>(ny, nx);
+							for (std::size_t i = 0; i < nx; ++i)
+								for (std::size_t j = 0; j < ny; ++j)
+									gatherMat(j, i) = field(i, j);
+
+							if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
+							{
+								// LCOV_EXCL_START
+								assert(false);
+								return;
+								// LCOV_EXCL_STOP
+							}
+
+							for (std::size_t i = 0; i < nx; ++i)
+								for (std::size_t j = 0; j < ny; ++j)
+									field(i, j) = gatherMat(j, i);
 						}
 					}
 					else
 					{
 						if (gatherMat.Rows() != ny || gatherMat.Cols() != nx)
 							gatherMat = la::Matrix<RealT, ProviderT>(ny, nx);
-						for (std::size_t i = 0; i < nx; ++i)
-							for (std::size_t j = 0; j < ny; ++j)
-								gatherMat(j, i) = field(i, j);
+						device::kernel::GatherScatter2DY<RealT, true>(gatherMat.Data(), gatherMat.LeadingDimension(), field.Data(), ld, nx, ny);
 
 						if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
 						{
@@ -215,9 +270,7 @@ namespace pde
 							// LCOV_EXCL_STOP
 						}
 
-						for (std::size_t i = 0; i < nx; ++i)
-							for (std::size_t j = 0; j < ny; ++j)
-								field(i, j) = gatherMat(j, i);
+						device::kernel::GatherScatter2DY<RealT, false>(gatherMat.Data(), gatherMat.LeadingDimension(), field.Data(), ld, nx, ny);
 					}
 				}
 			}
@@ -231,9 +284,17 @@ namespace pde
 
 				if constexpr (AxisT == 0)
 				{
-					for (std::size_t k = 0; k < nz; ++k)
-						for (std::size_t j = 0; j < ny; ++j)
-							AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + j * sCol + k * sSlice, 1, h, velocity, diffusion, lowBc, highBc, alpha);
+					if constexpr (la::OnHost<ProviderT>())
+					{
+						for (std::size_t k = 0; k < nz; ++k)
+							for (std::size_t j = 0; j < ny; ++j)
+								AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + j * sCol + k * sSlice, 1, h, velocity, diffusion, lowBc, highBc, alpha);
+					}
+					else
+					{
+						device::kernel::AddAxisBoundaryRhs3D<RealT, AdvSchemeT, 0>(field.Data(), sCol, sSlice, h.front(), h.back(), nx, ny, nz, velocity,
+																				   diffusion, lowBc, highBc, alpha);
+					}
 
 					// Column-major view of nx x (ny * nz) with leading dimension sCol
 					assert(sSlice == sCol * ny);
@@ -249,21 +310,30 @@ namespace pde
 				}
 				else if constexpr (AxisT == 1)
 				{
-					for (std::size_t k = 0; k < nz; ++k)
-						for (std::size_t i = 0; i < nx; ++i)
-							AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + i + k * sSlice, sCol, h, velocity, diffusion, lowBc, highBc, alpha);
-
 					const std::size_t nBatches = nx * nz;
 					if (gatherMat.Rows() != ny || gatherMat.Cols() != nBatches)
 						gatherMat = la::Matrix<RealT, ProviderT>(ny, nBatches);
 
-					for (std::size_t k = 0; k < nz; ++k)
-						for (std::size_t i = 0; i < nx; ++i)
-						{
-							const std::size_t col = i + k * nx;
-							for (std::size_t j = 0; j < ny; ++j)
-								gatherMat(j, col) = field(i, j, k);
-						}
+					if constexpr (la::OnHost<ProviderT>())
+					{
+						for (std::size_t k = 0; k < nz; ++k)
+							for (std::size_t i = 0; i < nx; ++i)
+								AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + i + k * sSlice, sCol, h, velocity, diffusion, lowBc, highBc, alpha);
+
+						for (std::size_t k = 0; k < nz; ++k)
+							for (std::size_t i = 0; i < nx; ++i)
+							{
+								const std::size_t col = i + k * nx;
+								for (std::size_t j = 0; j < ny; ++j)
+									gatherMat(j, col) = field(i, j, k);
+							}
+					}
+					else
+					{
+						device::kernel::AddAxisBoundaryRhs3D<RealT, AdvSchemeT, 1>(field.Data(), sCol, sSlice, h.front(), h.back(), nx, ny, nz, velocity,
+																				   diffusion, lowBc, highBc, alpha);
+						device::kernel::GatherScatter3DY<RealT, true>(gatherMat.Data(), gatherMat.LeadingDimension(), field.Data(), sCol, sSlice, nx, ny, nz);
+					}
 
 					if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
 					{
@@ -273,31 +343,47 @@ namespace pde
 						// LCOV_EXCL_STOP
 					}
 
-					for (std::size_t k = 0; k < nz; ++k)
-						for (std::size_t i = 0; i < nx; ++i)
-						{
-							const std::size_t col = i + k * nx;
-							for (std::size_t j = 0; j < ny; ++j)
-								field(i, j, k) = gatherMat(j, col);
-						}
+					if constexpr (la::OnHost<ProviderT>())
+					{
+						for (std::size_t k = 0; k < nz; ++k)
+							for (std::size_t i = 0; i < nx; ++i)
+							{
+								const std::size_t col = i + k * nx;
+								for (std::size_t j = 0; j < ny; ++j)
+									field(i, j, k) = gatherMat(j, col);
+							}
+					}
+					else
+					{
+						device::kernel::GatherScatter3DY<RealT, false>(gatherMat.Data(), gatherMat.LeadingDimension(), field.Data(), sCol, sSlice, nx, ny, nz);
+					}
 				}
 				else
 				{
-					for (std::size_t j = 0; j < ny; ++j)
-						for (std::size_t i = 0; i < nx; ++i)
-							AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + i + j * sCol, sSlice, h, velocity, diffusion, lowBc, highBc, alpha);
-
 					const std::size_t nBatches = nx * ny;
 					if (gatherMat.Rows() != nz || gatherMat.Cols() != nBatches)
 						gatherMat = la::Matrix<RealT, ProviderT>(nz, nBatches);
 
-					for (std::size_t j = 0; j < ny; ++j)
-						for (std::size_t i = 0; i < nx; ++i)
-						{
-							const std::size_t col = i + j * nx;
-							for (std::size_t k = 0; k < nz; ++k)
-								gatherMat(k, col) = field(i, j, k);
-						}
+					if constexpr (la::OnHost<ProviderT>())
+					{
+						for (std::size_t j = 0; j < ny; ++j)
+							for (std::size_t i = 0; i < nx; ++i)
+								AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + i + j * sCol, sSlice, h, velocity, diffusion, lowBc, highBc, alpha);
+
+						for (std::size_t j = 0; j < ny; ++j)
+							for (std::size_t i = 0; i < nx; ++i)
+							{
+								const std::size_t col = i + j * nx;
+								for (std::size_t k = 0; k < nz; ++k)
+									gatherMat(k, col) = field(i, j, k);
+							}
+					}
+					else
+					{
+						device::kernel::AddAxisBoundaryRhs3D<RealT, AdvSchemeT, 2>(field.Data(), sCol, sSlice, h.front(), h.back(), nx, ny, nz, velocity,
+																				   diffusion, lowBc, highBc, alpha);
+						device::kernel::GatherScatter3DZ<RealT, true>(gatherMat.Data(), gatherMat.LeadingDimension(), field.Data(), sCol, sSlice, nx, ny, nz);
+					}
 
 					if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
 					{
@@ -307,13 +393,20 @@ namespace pde
 						// LCOV_EXCL_STOP
 					}
 
-					for (std::size_t j = 0; j < ny; ++j)
-						for (std::size_t i = 0; i < nx; ++i)
-						{
-							const std::size_t col = i + j * nx;
-							for (std::size_t k = 0; k < nz; ++k)
-								field(i, j, k) = gatherMat(k, col);
-						}
+					if constexpr (la::OnHost<ProviderT>())
+					{
+						for (std::size_t j = 0; j < ny; ++j)
+							for (std::size_t i = 0; i < nx; ++i)
+							{
+								const std::size_t col = i + j * nx;
+								for (std::size_t k = 0; k < nz; ++k)
+									field(i, j, k) = gatherMat(k, col);
+							}
+					}
+					else
+					{
+						device::kernel::GatherScatter3DZ<RealT, false>(gatherMat.Data(), gatherMat.LeadingDimension(), field.Data(), sCol, sSlice, nx, ny, nz);
+					}
 				}
 			}
 		}
@@ -360,12 +453,12 @@ namespace pde
 			}
 
 			// Half-step 1: (I - 0.5*dt*Lx) u* = u^n + 0.5*dt*Ly(u^n)
-			ApplyDirectionalOperator<1, AdvScheme>(ws.bufA, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
+			ApplyDirectionalOperator<1, AdvScheme>(ws.bufA, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch);
 			AddEqualField<2>(ws.bufA, uCurr, RealT { 1 }, halfDt);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, halfDt, ws.gatherMat);
 
 			// Half-step 2: (I - 0.5*dt*Ly) u^{n+1} = u* + 0.5*dt*Lx(u*)
-			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufA, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
+			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufA, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch);
 			AddEqualField<2>(ws.bufB, ws.bufA, RealT { 1 }, halfDt);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufB, problem.grid, vel[1], diff, problem.bc, halfDt, ws.gatherMat);
 
@@ -382,7 +475,7 @@ namespace pde
 
 			// Sweep X
 			{
-				ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
+				ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch);
 				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 				AdiAxisSolver<RealT, domain> solverX {};
 				if (!solverX.template Factor<AdvScheme>(problem.grid.Spacings(0), vel[0], diff, problem.bc.Low(0), problem.bc.High(0), alpha))
@@ -397,7 +490,7 @@ namespace pde
 
 			// Sweep Y
 			{
-				ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
+				ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch);
 				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 				AdiAxisSolver<RealT, domain> solverY {};
 				if (!solverY.template Factor<AdvScheme>(problem.grid.Spacings(1), vel[1], diff, problem.bc.Low(1), problem.bc.High(1), alpha))
@@ -413,7 +506,7 @@ namespace pde
 			// Sweep Z (3D)
 			if constexpr (dim == 3)
 			{
-				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
+				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch);
 				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 				AdiAxisSolver<RealT, domain> solverZ {};
 				if (!solverZ.template Factor<AdvScheme>(problem.grid.Spacings(2), vel[2], diff, problem.bc.Low(2), problem.bc.High(2), alpha))
@@ -463,17 +556,17 @@ namespace pde
 			ws.bufA.CopyFrom(ws.bufC);
 
 			// Predictor sweeps
-			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
+			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch);
 			AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, alpha, ws.gatherMat);
 
-			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
+			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch);
 			AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufA, problem.grid, vel[1], diff, problem.bc, alpha, ws.gatherMat);
 
 			if constexpr (dim == 3)
 			{
-				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
+				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, uCurr, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch);
 				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}
@@ -489,17 +582,17 @@ namespace pde
 			AddEqualField<dim>(ws.bufA, ws.bufC, RealT { 0.5 });
 
 			// Corrector sweeps using the SAME factored axis solvers!
-			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch.lineBuf);
+			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch);
 			AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, alpha, ws.gatherMat);
 
-			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch.lineBuf);
+			ApplyDirectionalOperator<1, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch);
 			AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufA, problem.grid, vel[1], diff, problem.bc, alpha, ws.gatherMat);
 
 			if constexpr (dim == 3)
 			{
-				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch.lineBuf);
+				ApplyDirectionalOperator<2, AdvScheme>(ws.bufB, ws.bufD, problem.grid, vel[2], diff, problem.bc, ws.spatialScratch);
 				AddEqualField<dim>(ws.bufA, ws.bufB, -alpha);
 				solverZ.template SolveInPlace<2, AdvScheme>(ws.bufA, problem.grid, vel[2], diff, problem.bc, alpha, ws.gatherMat);
 			}
