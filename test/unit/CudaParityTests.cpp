@@ -207,6 +207,75 @@ namespace
 			EXPECT_LT(pde::LInfError(uHost.View(), uGpuHost.View()), 1e-12);
 		}
 	}
+
+	TEST(CudaParityTests, Adi2DAnd3DParity)
+	{
+		// 2D Periodic Advection-Diffusion HundsdorferVerwerAdi
+		{
+			const auto grid = pde::Grid2D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = 20 }, { .min = 0.0, .max = 1.0, .count = 18 });
+			const pde::AdvectionDiffusionPde2D<double, hostProvider> hostProb {
+				.grid = grid, .velocity = { 0.8, -0.5 }, .diffusion = 0.05, .bc = pde::BoundarySet2D<double>::Periodic()
+			};
+			const pde::AdvectionDiffusionPde2D<double, gpuProvider> gpuProb {
+				.grid = grid, .velocity = { 0.8, -0.5 }, .diffusion = 0.05, .bc = pde::BoundarySet2D<double>::Periodic()
+			};
+
+			auto uHost = pde::MakeField<hostProvider>(grid, [](const double x, const double y) { return std::sin(twoPi * x) * std::cos(twoPi * y); });
+			auto uGpu = pde::MakeField<gpuProvider>(grid, [](const double x, const double y) { return std::sin(twoPi * x) * std::cos(twoPi * y); });
+
+			const auto timeGrid = pde::TimeGrid<double>::Uniform(0.0, 0.25, 10);
+			pde::Solver<decltype(hostProb), pde::Central2, pde::HundsdorferVerwerAdi>(hostProb).Advance(uHost, timeGrid);
+			pde::Solver<decltype(gpuProb), pde::Central2, pde::HundsdorferVerwerAdi>(gpuProb).Advance(uGpu, timeGrid);
+			auto uGpuHost = CopyMatToHost(uGpu);
+			EXPECT_LT(pde::LInfError(uHost, uGpuHost), 1e-12);
+		}
+
+		// 2D Dirichlet Parabolic PeacemanRachfordAdi
+		{
+			const auto grid = pde::Grid2D<double>::Uniform({ .min = 0.0, .max = 1.0, .count = 16 }, { .min = 0.0, .max = 1.0, .count = 14 });
+			const auto bc = pde::BoundarySet2D<double>::All(pde::BoundaryCondition<double>::Dirichlet(0.0));
+			const pde::ParabolicPde2D<double, hostProvider> hostProb { .grid = grid, .diffusion = 0.08, .bc = bc };
+			const pde::ParabolicPde2D<double, gpuProvider> gpuProb { .grid = grid, .diffusion = 0.08, .bc = bc };
+
+			auto uHost = pde::MakeField<hostProvider>(grid, [](const double x, const double y) { return std::sin(std::numbers::pi * x) * std::sin(std::numbers::pi * y); });
+			auto uGpu = pde::MakeField<gpuProvider>(grid, [](const double x, const double y) { return std::sin(std::numbers::pi * x) * std::sin(std::numbers::pi * y); });
+
+			const auto timeGrid = pde::TimeGrid<double>::Uniform(0.0, 0.2, 10);
+			pde::Solver<decltype(hostProb), pde::Central2, pde::PeacemanRachfordAdi>(hostProb).Advance(uHost, timeGrid);
+			pde::Solver<decltype(gpuProb), pde::Central2, pde::PeacemanRachfordAdi>(gpuProb).Advance(uGpu, timeGrid);
+			auto uGpuHost = CopyMatToHost(uGpu);
+			EXPECT_LT(pde::LInfError(uHost, uGpuHost), 1e-12);
+		}
+
+		// 3D Periodic Parabolic DouglasRachfordAdi & HundsdorferVerwerAdi
+		{
+			const auto grid = pde::Grid3D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = 10 }, { .min = 0.0, .max = 1.0, .count = 9 },
+															  { .min = 0.0, .max = 1.0, .count = 11 });
+			const auto bc = pde::BoundarySet3D<double>::Periodic();
+			const pde::ParabolicPde3D<double, hostProvider> hostProb { .grid = grid, .diffusion = 0.05, .bc = bc };
+			const pde::ParabolicPde3D<double, gpuProvider> gpuProb { .grid = grid, .diffusion = 0.05, .bc = bc };
+
+			auto uHost = pde::MakeField<hostProvider>(grid, [](const double x, const double y, const double z)
+													  { return std::sin(twoPi * x) * std::cos(twoPi * y) * std::sin(twoPi * z); });
+			auto uGpu = pde::MakeField<gpuProvider>(grid, [](const double x, const double y, const double z)
+													 { return std::sin(twoPi * x) * std::cos(twoPi * y) * std::sin(twoPi * z); });
+
+			const auto timeGrid = pde::TimeGrid<double>::Uniform(0.0, 0.15, 6);
+			pde::Solver<decltype(hostProb), pde::Central2, pde::DouglasRachfordAdi>(hostProb).Advance(uHost, timeGrid);
+			pde::Solver<decltype(gpuProb), pde::Central2, pde::DouglasRachfordAdi>(gpuProb).Advance(uGpu, timeGrid);
+			{
+				auto uGpuHost = CopyTenToHost(uGpu);
+				EXPECT_LT(pde::LInfError(uHost, uGpuHost), 1e-12);
+			}
+
+			pde::Solver<decltype(hostProb), pde::Central2, pde::HundsdorferVerwerAdi>(hostProb).Advance(uHost, timeGrid);
+			pde::Solver<decltype(gpuProb), pde::Central2, pde::HundsdorferVerwerAdi>(gpuProb).Advance(uGpu, timeGrid);
+			{
+				auto uGpuHost = CopyTenToHost(uGpu);
+				EXPECT_LT(pde::LInfError(uHost, uGpuHost), 1e-12);
+			}
+		}
+	}
 }	 // namespace
 
 #endif
