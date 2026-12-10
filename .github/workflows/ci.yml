@@ -46,6 +46,7 @@ jobs:
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule sync --recursive
           git submodule update --init --recursive
+          sed 's|"preset/|"cmake/preset/|g' cmake/CMakePresets.json > CMakePresets.json
 
       - name: Install compilers & tools
         run: |
