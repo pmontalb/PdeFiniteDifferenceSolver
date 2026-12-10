@@ -9,28 +9,33 @@ namespace pde::device::kernel
 	{
 		template<typename RealT, std::size_t OrderT>
 		__device__ __forceinline__ RealT DiffusionStencil1D(const RealT* const __restrict__ line, const RealT* const __restrict__ spacings, const std::size_t i,
-															const std::size_t n, const std::size_t stride, const RealT coeff, const BoundaryCondition<RealT> lowBc,
-															const BoundaryCondition<RealT> highBc) noexcept
+															const std::size_t n, const std::size_t stride, const RealT diffusionCoefficient,
+															const BoundaryCondition<RealT> lowBc, const BoundaryCondition<RealT> highBc) noexcept
 		{
-			const std::ptrdiff_t idx = static_cast<std::ptrdiff_t>(i);
-			const RealT hLow = spacings[0];
-			const RealT hHigh = spacings[n - 2];
-			const RealT u0 = line[i * stride];
-			const RealT um1 = ReadStencil1D(line, idx - 1, n, stride, hLow, hHigh, lowBc, highBc);
-			const RealT up1 = ReadStencil1D(line, idx + 1, n, stride, hLow, hHigh, lowBc, highBc);
+			const auto hLow = spacings[0];
+			const auto hHigh = spacings[n - 2];
+
+			const auto u0 = line[i * stride];
+			const auto um1 = ReadStencilLeft1D(line, i, 1, n, stride, hLow, lowBc);
+			const auto up1 = ReadStencilRight1D(line, i, 1, n, stride, hHigh, highBc);
+
 			if constexpr (OrderT == 2)
 			{
-				const RealT hMinus = (i == 0) ? hLow : spacings[i - 1];
-				const RealT hPlus = (i + 1 == n) ? hHigh : spacings[i];
-				const RealT hAvg = RealT { 0.5 } * (hMinus + hPlus);
-				return coeff * ((up1 - u0) / hPlus - (u0 - um1) / hMinus) / hAvg;
+				const auto hMinus = (i == 0) ? hLow : spacings[i - 1];
+				const auto hPlus = (i + 1 == n) ? hHigh : spacings[i];
+				const auto averageH = RealT { 0.5 } * (hMinus + hPlus);
+
+				const auto uDerPlus = (up1 - u0) / hPlus;
+				const auto uDerMinus = (u0 - um1) / hMinus;
+				const auto laplacian = (uDerPlus - uDerMinus) / averageH;
+				return diffusionCoefficient * laplacian;
 			}
 			else
 			{
-				const RealT h = hLow;
-				const RealT um2 = ReadStencil1D(line, idx - 2, n, stride, h, h, lowBc, highBc);
-				const RealT up2 = ReadStencil1D(line, idx + 2, n, stride, h, h, lowBc, highBc);
-				return (coeff / (RealT { 12 } * h * h)) * (-um2 + RealT { 16 } * um1 - RealT { 30 } * u0 + RealT { 16 } * up1 - up2);
+				const auto h = hLow;
+				const auto um2 = ReadStencilLeft1D(line, i, 2, n, stride, h, lowBc);
+				const auto up2 = ReadStencilRight1D(line, i, 2, n, stride, h, highBc);
+				return (diffusionCoefficient / (12 * h * h)) * (-um2 + 16 * um1 - 30 * u0 + 16 * up1 - up2);
 			}
 		}
 
@@ -38,11 +43,11 @@ namespace pde::device::kernel
 		__global__ void Diffusion1DKernel(RealT* const __restrict__ rhs, const RealT* const __restrict__ u, const RealT* const __restrict__ hx, const std::size_t n,
 										  const RealT coeff, const BoundaryCondition<RealT> lowX, const BoundaryCondition<RealT> highX)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
 			if (i >= n)
 				return;
 
-			const RealT val = DiffusionStencil1D<RealT, OrderT>(u, hx, i, n, 1, coeff, lowX, highX);
+			const auto val = DiffusionStencil1D<RealT, OrderT>(u, hx, i, n, 1, coeff, lowX, highX);
 			if constexpr (AccumulateT)
 				rhs[i] += val;
 			else
@@ -55,18 +60,18 @@ namespace pde::device::kernel
 										  const RealT coeff, const BoundaryCondition<RealT> lowX, const BoundaryCondition<RealT> highX, const BoundaryCondition<RealT> lowY,
 										  const BoundaryCondition<RealT> highY)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
 			if (i >= nx || j >= ny)
 				return;
 
-			const RealT dxx = DiffusionStencil1D<RealT, OrderT>(u + j * ldU, hx, i, nx, 1, coeff, lowX, highX);
-			const RealT dyy = DiffusionStencil1D<RealT, OrderT>(u + i, hy, j, ny, ldU, coeff, lowY, highY);
-			const RealT val = dxx + dyy;
+			const auto dxx = DiffusionStencil1D<RealT, OrderT>(u + j * ldU, hx, i, nx, 1, coeff, lowX, highX);
+			const auto dyy = DiffusionStencil1D<RealT, OrderT>(u + i, hy, j, ny, ldU, coeff, lowY, highY);
+			const auto laplacian = dxx + dyy;
 			if constexpr (AccumulateT)
-				rhs[i + j * ldRhs] += val;
+				rhs[i + j * ldRhs] += laplacian;
 			else
-				rhs[i + j * ldRhs] = val;
+				rhs[i + j * ldRhs] = laplacian;
 		}
 
 		template<typename RealT, std::size_t OrderT, bool AccumulateT>
@@ -76,20 +81,20 @@ namespace pde::device::kernel
 										  const BoundaryCondition<RealT> lowX, const BoundaryCondition<RealT> highX, const BoundaryCondition<RealT> lowY, const BoundaryCondition<RealT> highY,
 										  const BoundaryCondition<RealT> lowZ, const BoundaryCondition<RealT> highZ)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
-			const std::size_t k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
 			if (i >= nx || j >= ny || k >= nz)
 				return;
 
-			const RealT dxx = DiffusionStencil1D<RealT, OrderT>(u + j * sColU + k * sSliceU, hx, i, nx, 1, coeff, lowX, highX);
-			const RealT dyy = DiffusionStencil1D<RealT, OrderT>(u + i + k * sSliceU, hy, j, ny, sColU, coeff, lowY, highY);
-			const RealT dzz = DiffusionStencil1D<RealT, OrderT>(u + i + j * sColU, hz, k, nz, sSliceU, coeff, lowZ, highZ);
-			const RealT val = dxx + dyy + dzz;
+			const auto dxx = DiffusionStencil1D<RealT, OrderT>(u + j * sColU + k * sSliceU, hx, i, nx, 1, coeff, lowX, highX);
+			const auto dyy = DiffusionStencil1D<RealT, OrderT>(u + i + k * sSliceU, hy, j, ny, sColU, coeff, lowY, highY);
+			const auto dzz = DiffusionStencil1D<RealT, OrderT>(u + i + j * sColU, hz, k, nz, sSliceU, coeff, lowZ, highZ);
+			const auto laplacian = dxx + dyy + dzz;
 			if constexpr (AccumulateT)
-				rhs[i + j * sColRhs + k * sSliceRhs] += val;
+				rhs[i + j * sColRhs + k * sSliceRhs] += laplacian;
 			else
-				rhs[i + j * sColRhs + k * sSliceRhs] = val;
+				rhs[i + j * sColRhs + k * sSliceRhs] = laplacian;
 		}
 
 		template<typename RealT, typename AdvSchemeT>
@@ -149,8 +154,8 @@ namespace pde::device::kernel
 											   const BoundaryCondition<RealT> lowX, const BoundaryCondition<RealT> highX, const BoundaryCondition<RealT> lowY, const BoundaryCondition<RealT> highY,
 											   const RealT scale)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
 			if (i >= nx || j >= ny)
 				return;
 
@@ -175,9 +180,9 @@ namespace pde::device::kernel
 											   const BoundaryCondition<RealT> highX, const BoundaryCondition<RealT> lowY, const BoundaryCondition<RealT> highY, const BoundaryCondition<RealT> lowZ,
 											   const BoundaryCondition<RealT> highZ, const RealT scale)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
-			const std::size_t k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
 			if (i >= nx || j >= ny || k >= nz)
 				return;
 
@@ -206,9 +211,9 @@ namespace pde::device::kernel
 	{
 		static_assert(std::floating_point<RealT>);
 		static_assert(OrderT == 2 || OrderT == 4);
-		const std::size_t n = grid.Count(0);
-		constexpr unsigned int block = 256;
-		const unsigned int gridDim = static_cast<unsigned int>((n + block - 1) / block);
+		const auto n = grid.Count(0);
+		constexpr auto block = 256;
+		const auto gridDim = static_cast<unsigned int>((n + block - 1) / block);
 		Diffusion1DKernel<RealT, OrderT, AccumulateT><<<gridDim, block>>>(rhs, u, dSpacingsX, n, coeff, bc.Low(0), bc.High(0));
 	}
 
@@ -219,8 +224,8 @@ namespace pde::device::kernel
 	{
 		static_assert(std::floating_point<RealT>);
 		static_assert(OrderT == 2 || OrderT == 4);
-		const std::size_t nx = grid.Count(0);
-		const std::size_t ny = grid.Count(1);
+		const auto nx = grid.Count(0);
+		const auto ny = grid.Count(1);
 		const dim3 block(16, 16);
 		const dim3 gridDim(static_cast<unsigned int>((nx + block.x - 1) / block.x), static_cast<unsigned int>((ny + block.y - 1) / block.y));
 		Diffusion2DKernel<RealT, OrderT, AccumulateT><<<gridDim, block>>>(rhs, ldRhs, u, ldU, dSpacingsX, dSpacingsY, nx, ny, coeff, bc.Low(0),
@@ -235,9 +240,9 @@ namespace pde::device::kernel
 	{
 		static_assert(std::floating_point<RealT>);
 		static_assert(OrderT == 2 || OrderT == 4);
-		const std::size_t nx = grid.Count(0);
-		const std::size_t ny = grid.Count(1);
-		const std::size_t nz = grid.Count(2);
+		const auto nx = grid.Count(0);
+		const auto ny = grid.Count(1);
+		const auto nz = grid.Count(2);
 		const dim3 block(8, 8, 4);
 		const dim3 gridDim(static_cast<unsigned int>((nx + block.x - 1) / block.x), static_cast<unsigned int>((ny + block.y - 1) / block.y),
 						   static_cast<unsigned int>((nz + block.z - 1) / block.z));
@@ -262,8 +267,8 @@ namespace pde::device::kernel
 	{
 		static_assert(std::floating_point<RealT>);
 		static_assert(std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>);
-		const std::size_t nx = grid.Count(0);
-		const std::size_t ny = grid.Count(1);
+		const auto nx = grid.Count(0);
+		const auto ny = grid.Count(1);
 		const dim3 block(16, 16);
 		const dim3 gridDim(static_cast<unsigned int>((nx + block.x - 1) / block.x), static_cast<unsigned int>((ny + block.y - 1) / block.y));
 		AddBoundaryRhs2DKernel<RealT, AdvSchemeT><<<gridDim, block>>>(rhs, ldRhs, nx, ny, grid.Spacings(0).front(), grid.Spacings(0).back(), grid.Spacings(1).front(),
@@ -277,9 +282,9 @@ namespace pde::device::kernel
 	{
 		static_assert(std::floating_point<RealT>);
 		static_assert(std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>);
-		const std::size_t nx = grid.Count(0);
-		const std::size_t ny = grid.Count(1);
-		const std::size_t nz = grid.Count(2);
+		const auto nx = grid.Count(0);
+		const auto ny = grid.Count(1);
+		const auto nz = grid.Count(2);
 		const dim3 block(8, 8, 4);
 		const dim3 gridDim(static_cast<unsigned int>((nx + block.x - 1) / block.x), static_cast<unsigned int>((ny + block.y - 1) / block.y),
 						   static_cast<unsigned int>((nz + block.z - 1) / block.z));

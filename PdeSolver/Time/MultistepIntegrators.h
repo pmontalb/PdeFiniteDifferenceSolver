@@ -47,8 +47,11 @@ namespace pde
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct MultistepWorkspace
 	{
+		// Circular history of past RHS evaluations for Adams-Bashforth.
 		std::array<FieldStorageT<DimT, RealT, ProviderT>, 4> rhsHistory {};
+		// Explicit RK4 workspace used during multistep startup steps.
 		ExplicitRkWorkspace<DimT, RealT, ProviderT> startupWs {};
+		// Number of populated entries in the RHS history buffer.
 		std::size_t historyCount = 0;
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const std::size_t numSlots) noexcept
@@ -68,7 +71,7 @@ namespace pde
 	inline void StepMultistepExplicit(auto&& uNext, const auto& uCurr, const typename ProblemT::RealType dt, const ProblemT& problem,
 									  MultistepWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::provider>& ws) noexcept
 	{
-		constexpr std::size_t dim = ProblemT::dimensions;
+		constexpr auto dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
 
 		if constexpr (std::is_same_v<TimeSchemeT, Leapfrog>)
@@ -106,7 +109,7 @@ namespace pde
 		}
 		else
 		{
-			constexpr std::size_t order = TimeSchemeT::order;
+			constexpr auto order = TimeSchemeT::order;
 			ws.EnsureAllocated(problem.grid, order);
 
 			// Evaluate f^n = L(u^n) into slot 0 after shifting older history slots right (slot k holds f^{n-k})

@@ -19,19 +19,23 @@ namespace pde
 	template<std::floating_point RealT = double>
 	struct BoundaryCondition
 	{
+		// Type of boundary condition applied at the face.
 		BoundaryType type = BoundaryType::Dirichlet;
-		RealT value = RealT { 0 };
-		RealT alpha = RealT { 1 };
-		RealT beta = RealT { 0 };
+		// Prescribed boundary value, flux, or Robin right-hand side.
+		RealT value = 0;
+		// Coefficient multiplying the solution u in Robin conditions.
+		RealT alpha = 1;
+		// Coefficient multiplying the normal derivative du/dn in Robin conditions.
+		RealT beta = 0;
 
-		[[nodiscard]] static constexpr BoundaryCondition Dirichlet(const RealT val = RealT { 0 }) noexcept
+		[[nodiscard]] static constexpr BoundaryCondition Dirichlet(const RealT val = 0) noexcept
 		{
-			return BoundaryCondition { .type = BoundaryType::Dirichlet, .value = val, .alpha = RealT { 1 }, .beta = RealT { 0 } };
+			return BoundaryCondition { .type = BoundaryType::Dirichlet, .value = val, .alpha = 1, .beta = 0 };
 		}
 
-		[[nodiscard]] static constexpr BoundaryCondition Neumann(const RealT flux = RealT { 0 }) noexcept
+		[[nodiscard]] static constexpr BoundaryCondition Neumann(const RealT flux = 0) noexcept
 		{
-			return BoundaryCondition { .type = BoundaryType::Neumann, .value = flux, .alpha = RealT { 0 }, .beta = RealT { 1 } };
+			return BoundaryCondition { .type = BoundaryType::Neumann, .value = flux, .alpha = 0, .beta = 1 };
 		}
 
 		[[nodiscard]] static constexpr BoundaryCondition Robin(const RealT a, const RealT b, const RealT rhs) noexcept
@@ -41,12 +45,12 @@ namespace pde
 
 		[[nodiscard]] static constexpr BoundaryCondition Periodic() noexcept
 		{
-			return BoundaryCondition { .type = BoundaryType::Periodic, .value = RealT { 0 }, .alpha = RealT { 0 }, .beta = RealT { 0 } };
+			return BoundaryCondition { .type = BoundaryType::Periodic, .value = 0, .alpha = 0, .beta = 0 };
 		}
 
 		[[nodiscard]] static constexpr BoundaryCondition Outflow() noexcept
 		{
-			return BoundaryCondition { .type = BoundaryType::Outflow, .value = RealT { 0 }, .alpha = RealT { 0 }, .beta = RealT { 0 } };
+			return BoundaryCondition { .type = BoundaryType::Outflow, .value = 0, .alpha = 0, .beta = 0 };
 		}
 	};
 
@@ -58,6 +62,7 @@ namespace pde
 		static constexpr std::size_t dimensions = DimT;
 		static constexpr std::size_t numFaces = 2 * DimT;
 
+		// Boundary conditions indexed as 2 * axis for low and 2 * axis + 1 for high.
 		std::array<BoundaryCondition<RealT>, numFaces> faces {};
 
 		[[nodiscard]] static constexpr BoundarySet All(const BoundaryCondition<RealT>& bc) noexcept

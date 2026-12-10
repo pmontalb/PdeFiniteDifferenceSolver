@@ -14,28 +14,27 @@ namespace pde::device::kernel
 															  const std::size_t n, const std::size_t stride, const RealT velocity, const RealT diffusion,
 															  const BoundaryCondition<RealT> lowBc, const BoundaryCondition<RealT> highBc) noexcept
 		{
-			const std::ptrdiff_t idx = static_cast<std::ptrdiff_t>(i);
-			const RealT hLow = spacings[0];
-			const RealT hHigh = spacings[n - 2];
-			const RealT hMinus = (i == 0) ? hLow : spacings[i - 1];
-			const RealT hPlus = (i + 1 == n) ? hHigh : spacings[i];
-			const RealT hAvg = RealT { 0.5 } * (hMinus + hPlus);
+			const auto hLow = spacings[0];
+			const auto hHigh = spacings[n - 2];
+			const auto hMinus = (i == 0) ? hLow : spacings[i - 1];
+			const auto hPlus = (i + 1 == n) ? hHigh : spacings[i];
+			const auto averageH = RealT { 0.5 } * (hMinus + hPlus);
 
-			const RealT u0 = line[i * stride];
-			const RealT um1 = ReadStencil1D(line, idx - 1, n, stride, hLow, hHigh, lowBc, highBc);
-			const RealT up1 = ReadStencil1D(line, idx + 1, n, stride, hLow, hHigh, lowBc, highBc);
+			const auto u0 = line[i * stride];
+			const auto um1 = ReadStencilLeft1D(line, i, 1, n, stride, hLow, lowBc);
+			const auto up1 = ReadStencilRight1D(line, i, 1, n, stride, hHigh, highBc);
 
-			RealT val = diffusion * ((up1 - u0) / hPlus - (u0 - um1) / hMinus) / hAvg;
-			if (velocity != RealT { 0 })
+			RealT val = diffusion * ((up1 - u0) / hPlus - (u0 - um1) / hMinus) / averageH;
+			if (velocity != 0)
 			{
 				if constexpr (std::is_same_v<AdvSchemeT, Central2>)
 				{
-					const RealT sumH = hMinus + hPlus;
+					const auto sumH = hMinus + hPlus;
 					val += -velocity * ((hMinus / (hPlus * sumH)) * (up1 - u0) + (hPlus / (hMinus * sumH)) * (u0 - um1));
 				}
 				else
 				{
-					if (velocity >= RealT { 0 })
+					if (velocity >= 0)
 						val += -velocity * (u0 - um1) / hMinus;
 					else
 						val += -velocity * (up1 - u0) / hPlus;
@@ -92,8 +91,8 @@ namespace pde::device::kernel
 													const RealT velocity, const RealT diffusion, const BoundaryCondition<RealT> lowBc,
 													const BoundaryCondition<RealT> highBc)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
 			if (i >= nx || j >= ny)
 				return;
 
@@ -110,9 +109,9 @@ namespace pde::device::kernel
 													const RealT velocity, const RealT diffusion, const BoundaryCondition<RealT> lowBc,
 													const BoundaryCondition<RealT> highBc)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
-			const std::size_t k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
 			if (i >= nx || j >= ny || k >= nz)
 				return;
 
@@ -132,9 +131,9 @@ namespace pde::device::kernel
 												   const std::size_t nx, const std::size_t ny, const RealT velocity, const RealT diffusion,
 												   const BoundaryCondition<RealT> lowBc, const BoundaryCondition<RealT> highBc, const RealT alpha)
 		{
-			const std::size_t idx = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const RealT lowContrib = ComputeLowAxisBcContrib<RealT, AdvSchemeT>(hLow, velocity, diffusion, lowBc, alpha);
-			const RealT highContrib = ComputeHighAxisBcContrib<RealT, AdvSchemeT>(hHigh, velocity, diffusion, highBc, alpha);
+			const auto idx = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto lowContrib = ComputeLowAxisBcContrib<RealT, AdvSchemeT>(hLow, velocity, diffusion, lowBc, alpha);
+			const auto highContrib = ComputeHighAxisBcContrib<RealT, AdvSchemeT>(hHigh, velocity, diffusion, highBc, alpha);
 			if constexpr (AxisT == 0)
 			{
 				if (idx < ny)
@@ -163,15 +162,15 @@ namespace pde::device::kernel
 												   const RealT diffusion, const BoundaryCondition<RealT> lowBc, const BoundaryCondition<RealT> highBc,
 												   const RealT alpha)
 		{
-			const std::size_t a = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t b = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
-			const RealT lowContrib = ComputeLowAxisBcContrib<RealT, AdvSchemeT>(hLow, velocity, diffusion, lowBc, alpha);
-			const RealT highContrib = ComputeHighAxisBcContrib<RealT, AdvSchemeT>(hHigh, velocity, diffusion, highBc, alpha);
+			const auto a = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto b = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto lowContrib = ComputeLowAxisBcContrib<RealT, AdvSchemeT>(hLow, velocity, diffusion, lowBc, alpha);
+			const auto highContrib = ComputeHighAxisBcContrib<RealT, AdvSchemeT>(hHigh, velocity, diffusion, highBc, alpha);
 			if constexpr (AxisT == 0)
 			{
 				if (a < ny && b < nz)
 				{
-					const std::size_t base = a * sCol + b * sSlice;
+					const auto base = a * sCol + b * sSlice;
 					if (lowContrib != 0)
 						field[base] += lowContrib;
 					if (highContrib != 0)
@@ -182,7 +181,7 @@ namespace pde::device::kernel
 			{
 				if (a < nx && b < nz)
 				{
-					const std::size_t base = a + b * sSlice;
+					const auto base = a + b * sSlice;
 					if (lowContrib != 0)
 						field[base] += lowContrib;
 					if (highContrib != 0)
@@ -193,7 +192,7 @@ namespace pde::device::kernel
 			{
 				if (a < nx && b < ny)
 				{
-					const std::size_t base = a + b * sCol;
+					const auto base = a + b * sCol;
 					if (lowContrib != 0)
 						field[base] += lowContrib;
 					if (highContrib != 0)
@@ -206,8 +205,8 @@ namespace pde::device::kernel
 		__global__ void GatherScatter2DYKernel(RealT* const __restrict__ gatherMat, const std::size_t ldGather, RealT* const __restrict__ field,
 												 const std::size_t ldField, const std::size_t nx, const std::size_t ny)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
 			if (i >= nx || j >= ny)
 				return;
 
@@ -222,13 +221,13 @@ namespace pde::device::kernel
 												 const std::size_t sCol, const std::size_t sSlice, const std::size_t nx, const std::size_t ny,
 												 const std::size_t nz)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
-			const std::size_t k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
 			if (i >= nx || j >= ny || k >= nz)
 				return;
 
-			const std::size_t col = i + k * nx;
+			const auto col = i + k * nx;
 			if constexpr (GatherT)
 				gatherMat[j + col * ldGather] = field[i + j * sCol + k * sSlice];
 			else
@@ -240,13 +239,13 @@ namespace pde::device::kernel
 												 const std::size_t sCol, const std::size_t sSlice, const std::size_t nx, const std::size_t ny,
 												 const std::size_t nz)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
-			const std::size_t k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
 			if (i >= nx || j >= ny || k >= nz)
 				return;
 
-			const std::size_t col = i + j * nx;
+			const auto col = i + j * nx;
 			if constexpr (GatherT)
 				gatherMat[k + col * ldGather] = field[i + j * sCol + k * sSlice];
 			else
@@ -291,9 +290,9 @@ namespace pde::device::kernel
 		static_assert(std::floating_point<RealT>);
 		static_assert(std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>);
 		static_assert(AxisT < 2);
-		const std::size_t nLines = (AxisT == 0) ? ny : nx;
-		constexpr unsigned int block = 256;
-		const unsigned int grid = static_cast<unsigned int>((nLines + block - 1) / block);
+		const auto nLines = (AxisT == 0) ? ny : nx;
+		constexpr auto block = 256;
+		const auto grid = static_cast<unsigned int>((nLines + block - 1) / block);
 		AddAxisBoundaryRhs2DKernel<RealT, AdvSchemeT, AxisT><<<grid, block>>>(field, ld, hLow, hHigh, nx, ny, velocity, diffusion, lowBc, highBc, alpha);
 	}
 
@@ -305,8 +304,8 @@ namespace pde::device::kernel
 		static_assert(std::floating_point<RealT>);
 		static_assert(std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>);
 		static_assert(AxisT < 3);
-		const std::size_t na = (AxisT == 0) ? ny : nx;
-		const std::size_t nb = (AxisT == 2) ? ny : nz;
+		const auto na = (AxisT == 0) ? ny : nx;
+		const auto nb = (AxisT == 2) ? ny : nz;
 		const dim3 block(16, 16);
 		const dim3 grid(static_cast<unsigned int>((na + block.x - 1) / block.x), static_cast<unsigned int>((nb + block.y - 1) / block.y));
 		AddAxisBoundaryRhs3DKernel<RealT, AdvSchemeT, AxisT><<<grid, block>>>(field, sCol, sSlice, hLow, hHigh, nx, ny, nz, velocity, diffusion, lowBc, highBc,

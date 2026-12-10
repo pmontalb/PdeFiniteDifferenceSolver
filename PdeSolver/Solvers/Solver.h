@@ -95,7 +95,7 @@ namespace pde
 			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<FieldT, dimensions, RealType, provider>)
 		void Advance(FieldT& u, const TimeGrid<RealType>& timeGrid) noexcept
 		{
-			const std::size_t nSteps = timeGrid.NumSteps();
+			const auto nSteps = timeGrid.NumSteps();
 			for (std::size_t stepIdx = 0; stepIdx < nSteps; ++stepIdx)
 				Step(u, timeGrid.StepSize(stepIdx));
 		}
@@ -106,7 +106,7 @@ namespace pde
 		void Advance(FieldT& u, const TimeGrid<RealType>& timeGrid, ObserverT&& observer) noexcept
 		{
 			observer(std::size_t { 0 }, timeGrid.TimeAt(0), AsConstView<dimensions, RealType, provider>(u));
-			const std::size_t nSteps = timeGrid.NumSteps();
+			const auto nSteps = timeGrid.NumSteps();
 			for (std::size_t stepIdx = 0; stepIdx < nSteps; ++stepIdx)
 			{
 				Step(u, timeGrid.StepSize(stepIdx));
@@ -139,7 +139,7 @@ namespace pde
 					  && IsMutableFieldFor<FieldV, dimensions, RealType, provider>)
 		void Advance(FieldU& u, FieldV& v, const TimeGrid<RealType>& timeGrid) noexcept
 		{
-			const std::size_t nSteps = timeGrid.NumSteps();
+			const auto nSteps = timeGrid.NumSteps();
 			for (std::size_t stepIdx = 0; stepIdx < nSteps; ++stepIdx)
 				Step(u, v, timeGrid.StepSize(stepIdx));
 		}
@@ -150,7 +150,7 @@ namespace pde
 		void Advance(FieldU& u, FieldV& v, const TimeGrid<RealType>& timeGrid, ObserverT&& observer) noexcept
 		{
 			observer(std::size_t { 0 }, timeGrid.TimeAt(0), AsConstView<dimensions, RealType, provider>(u), AsConstView<dimensions, RealType, provider>(v));
-			const std::size_t nSteps = timeGrid.NumSteps();
+			const auto nSteps = timeGrid.NumSteps();
 			for (std::size_t stepIdx = 0; stepIdx < nSteps; ++stepIdx)
 			{
 				Step(u, v, timeGrid.StepSize(stepIdx));

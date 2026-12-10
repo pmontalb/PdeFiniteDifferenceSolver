@@ -55,19 +55,19 @@ namespace pde
 	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT>
 	[[nodiscard]] FieldStorageT<1, RealT, ProviderT> MakeZeroField(const Grid1D<RealT>& grid) noexcept
 	{
-		return FieldStorageT<1, RealT, ProviderT>(grid.Count(0), RealT { 0 });
+		return FieldStorageT<1, RealT, ProviderT>(grid.Count(0), 0);
 	}
 
 	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT>
 	[[nodiscard]] FieldStorageT<2, RealT, ProviderT> MakeZeroField(const Grid2D<RealT>& grid) noexcept
 	{
-		return FieldStorageT<2, RealT, ProviderT>(grid.Count(0), grid.Count(1), RealT { 0 });
+		return FieldStorageT<2, RealT, ProviderT>(grid.Count(0), grid.Count(1), 0);
 	}
 
 	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT>
 	[[nodiscard]] FieldStorageT<3, RealT, ProviderT> MakeZeroField(const Grid3D<RealT>& grid) noexcept
 	{
-		return FieldStorageT<3, RealT, ProviderT>(grid.Count(0), grid.Count(1), grid.Count(2), RealT { 0 });
+		return FieldStorageT<3, RealT, ProviderT>(grid.Count(0), grid.Count(1), grid.Count(2), 0);
 	}
 
 	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, std::floating_point RealT, typename FuncT>
@@ -254,9 +254,9 @@ namespace pde
 		}
 		if constexpr (DimT == 2)
 		{
-			const std::size_t rows = src.Rows();
-			const std::size_t cols = src.Cols();
-			const std::size_t ldSrc = src.LeadingDimension();
+			const auto rows = src.Rows();
+			const auto cols = src.Cols();
+			const auto ldSrc = src.LeadingDimension();
 			for (std::size_t j = 0; j < cols; ++j)
 			{
 				la::VectorView<RealT, DomainT, la::Dynamic, 1> dstCol(dst.Data() + j * rows, rows, 1);
@@ -266,11 +266,11 @@ namespace pde
 		}
 		else if constexpr (DimT == 3)
 		{
-			const std::size_t rows = src.Rows();
-			const std::size_t cols = src.Cols();
-			const std::size_t slices = src.Slices();
-			const std::size_t sColSrc = src.StrideCol();
-			const std::size_t sSliceSrc = src.StrideSlice();
+			const auto rows = src.Rows();
+			const auto cols = src.Cols();
+			const auto slices = src.Slices();
+			const auto sColSrc = src.StrideCol();
+			const auto sSliceSrc = src.StrideSlice();
 			for (std::size_t k = 0; k < slices; ++k)
 			{
 				for (std::size_t j = 0; j < cols; ++j)
@@ -293,9 +293,9 @@ namespace pde
 		}
 		if constexpr (DimT == 2)
 		{
-			const std::size_t rows = dst.Rows();
-			const std::size_t cols = dst.Cols();
-			const std::size_t ldDst = dst.LeadingDimension();
+			const auto rows = dst.Rows();
+			const auto cols = dst.Cols();
+			const auto ldDst = dst.LeadingDimension();
 			for (std::size_t j = 0; j < cols; ++j)
 			{
 				la::VectorView<RealT, DomainT, la::Dynamic, 1> dstCol(dst.Data() + j * ldDst, rows, 1);
@@ -305,11 +305,11 @@ namespace pde
 		}
 		else if constexpr (DimT == 3)
 		{
-			const std::size_t rows = dst.Rows();
-			const std::size_t cols = dst.Cols();
-			const std::size_t slices = dst.Slices();
-			const std::size_t sColDst = dst.StrideCol();
-			const std::size_t sSliceDst = dst.StrideSlice();
+			const auto rows = dst.Rows();
+			const auto cols = dst.Cols();
+			const auto slices = dst.Slices();
+			const auto sColDst = dst.StrideCol();
+			const auto sSliceDst = dst.StrideSlice();
 			for (std::size_t k = 0; k < slices; ++k)
 			{
 				for (std::size_t j = 0; j < cols; ++j)

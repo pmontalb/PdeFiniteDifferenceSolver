@@ -20,8 +20,13 @@ namespace pde
 		static constexpr la::MemoryDomain provider = ProviderT;
 		static constexpr std::size_t timeOrder = 2;
 
+		// Spatial grid on which the wave equation is discretized.
 		Grid<DimT, RealT> grid {};
-		RealT waveSpeed = RealT { 1 };
+
+		// Wave propagation speed c.
+		RealT waveSpeed = 1;
+
+		// Boundary conditions on all domain faces.
 		BoundarySet<DimT, RealT> bc = BoundarySet<DimT, RealT>::All(BoundaryCondition<RealT>::Dirichlet());
 	};
 

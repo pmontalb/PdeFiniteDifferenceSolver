@@ -18,6 +18,7 @@ namespace pde
 		static constexpr std::size_t ghostCells = 1;
 	};
 
+	// Slope limiter scaling the MUSCL reconstruction to keep the scheme TVD (Total Variation Diminishing) near sharp gradients.
 	enum class FluxLimiter
 	{
 		Minmod,
@@ -26,6 +27,7 @@ namespace pde
 		Mc
 	};
 
+	// 2nd-order MUSCL-TVD (Monotonic Upstream-centered Scheme for Conservation Laws, Total Variation Diminishing) scheme.
 	template<FluxLimiter LimiterT = FluxLimiter::VanLeer>
 	struct MusclTvd
 	{
@@ -64,6 +66,7 @@ namespace pde
 	struct WenoScheme
 	{
 		static constexpr std::size_t order = OrderT;
+		// Sub-stencil width r = (OrderT + 1) / 2 equals the stencil reach past each boundary for OrderT = 2r - 1.
 		static constexpr std::size_t ghostCells = (OrderT + 1) / 2;
 		static constexpr WenoWeighting weighting = WeightingT;
 

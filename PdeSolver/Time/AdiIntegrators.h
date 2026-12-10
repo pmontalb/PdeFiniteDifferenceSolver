@@ -51,11 +51,17 @@ namespace pde
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct AdiWorkspace
 	{
+		// First intermediate field buffer for ADI directional sweeps.
 		FieldStorageT<DimT, RealT, ProviderT> bufA {};
+		// Second intermediate field buffer for ADI directional sweeps.
 		FieldStorageT<DimT, RealT, ProviderT> bufB {};
+		// Third intermediate field buffer for Hundsdorfer-Verwer ADI.
 		FieldStorageT<DimT, RealT, ProviderT> bufC {};
+		// Fourth intermediate field buffer for Hundsdorfer-Verwer ADI.
 		FieldStorageT<DimT, RealT, ProviderT> bufD {};
+		// Temporary matrix for gathering and solving strided device lines.
 		la::Matrix<RealT, ProviderT> gatherMat {};
+		// Reusable spatial scratch buffers for explicit RHS evaluations.
 		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needExtra) noexcept
@@ -82,7 +88,7 @@ namespace pde
 		if constexpr (la::OnHost<ProviderT>())
 		{
 			const auto& h = grid.Spacings(AxisT);
-			const std::size_t n = grid.Count(AxisT);
+			const auto n = grid.Count(AxisT);
 			if (scratch.lineBuf.size() < n + 2)
 				scratch.lineBuf.resize(n + 2);
 
@@ -101,8 +107,8 @@ namespace pde
 
 			if constexpr (DimT == 2)
 			{
-				const std::size_t nx = grid.Count(0);
-				const std::size_t ny = grid.Count(1);
+				const auto nx = grid.Count(0);
+				const auto ny = grid.Count(1);
 				if constexpr (AxisT == 0)
 				{
 					for (std::size_t j = 0; j < ny; ++j)
@@ -116,9 +122,9 @@ namespace pde
 			}
 			else
 			{
-				const std::size_t nx = grid.Count(0);
-				const std::size_t ny = grid.Count(1);
-				const std::size_t nz = grid.Count(2);
+				const auto nx = grid.Count(0);
+				const auto ny = grid.Count(1);
+				const auto nz = grid.Count(2);
 				if constexpr (AxisT == 0)
 				{
 					for (std::size_t k = 0; k < nz; ++k)
@@ -166,7 +172,7 @@ namespace pde
 		bool Factor(const std::vector<RealT>& spacings, const RealT velocity, const RealT diffusion, const BoundaryCondition<RealT>& lowBc,
 					const BoundaryCondition<RealT>& highBc, const RealT alpha) noexcept
 		{
-			_op = AssembleTridiagonalAxis<ProviderT, AdvSchemeT>(spacings, velocity, diffusion, lowBc, highBc, -alpha, RealT { 1 });
+			_op = AssembleTridiagonalAxis<ProviderT, AdvSchemeT>(spacings, velocity, diffusion, lowBc, highBc, -alpha, 1);
 			if (_op.isPeriodic)
 				return _cyclic.Factor(_op.matrix, _op.bottomLeft, _op.topRight);
 			return _tridiag.Factor(_op.matrix);
@@ -183,9 +189,9 @@ namespace pde
 
 			if constexpr (DimT == 2)
 			{
-				const std::size_t nx = grid.Count(0);
-				const std::size_t ny = grid.Count(1);
-				const std::size_t ld = field.LeadingDimension();
+				const auto nx = grid.Count(0);
+				const auto ny = grid.Count(1);
+				const auto ld = field.LeadingDimension();
 
 				if constexpr (AxisT == 0)
 				{
@@ -276,11 +282,11 @@ namespace pde
 			}
 			else
 			{
-				const std::size_t nx = grid.Count(0);
-				const std::size_t ny = grid.Count(1);
-				const std::size_t nz = grid.Count(2);
-				const std::size_t sCol = field.StrideCol();
-				const std::size_t sSlice = field.StrideSlice();
+				const auto nx = grid.Count(0);
+				const auto ny = grid.Count(1);
+				const auto nz = grid.Count(2);
+				const auto sCol = field.StrideCol();
+				const auto sSlice = field.StrideSlice();
 
 				if constexpr (AxisT == 0)
 				{
@@ -310,7 +316,7 @@ namespace pde
 				}
 				else if constexpr (AxisT == 1)
 				{
-					const std::size_t nBatches = nx * nz;
+					const auto nBatches = nx * nz;
 					if (gatherMat.Rows() != ny || gatherMat.Cols() != nBatches)
 						gatherMat = la::Matrix<RealT, ProviderT>(ny, nBatches);
 
@@ -323,7 +329,7 @@ namespace pde
 						for (std::size_t k = 0; k < nz; ++k)
 							for (std::size_t i = 0; i < nx; ++i)
 							{
-								const std::size_t col = i + k * nx;
+								const auto col = i + k * nx;
 								for (std::size_t j = 0; j < ny; ++j)
 									gatherMat(j, col) = field(i, j, k);
 							}
@@ -348,7 +354,7 @@ namespace pde
 						for (std::size_t k = 0; k < nz; ++k)
 							for (std::size_t i = 0; i < nx; ++i)
 							{
-								const std::size_t col = i + k * nx;
+								const auto col = i + k * nx;
 								for (std::size_t j = 0; j < ny; ++j)
 									field(i, j, k) = gatherMat(j, col);
 							}
@@ -360,7 +366,7 @@ namespace pde
 				}
 				else
 				{
-					const std::size_t nBatches = nx * ny;
+					const auto nBatches = nx * ny;
 					if (gatherMat.Rows() != nz || gatherMat.Cols() != nBatches)
 						gatherMat = la::Matrix<RealT, ProviderT>(nz, nBatches);
 
@@ -373,7 +379,7 @@ namespace pde
 						for (std::size_t j = 0; j < ny; ++j)
 							for (std::size_t i = 0; i < nx; ++i)
 							{
-								const std::size_t col = i + j * nx;
+								const auto col = i + j * nx;
 								for (std::size_t k = 0; k < nz; ++k)
 									gatherMat(k, col) = field(i, j, k);
 							}
@@ -398,7 +404,7 @@ namespace pde
 						for (std::size_t j = 0; j < ny; ++j)
 							for (std::size_t i = 0; i < nx; ++i)
 							{
-								const std::size_t col = i + j * nx;
+								const auto col = i + j * nx;
 								for (std::size_t k = 0; k < nz; ++k)
 									field(i, j, k) = gatherMat(k, col);
 							}
@@ -422,7 +428,7 @@ namespace pde
 	inline void StepAdi(auto&& uNext, const auto& uCurr, const typename ProblemT::RealType dt, const ProblemT& problem,
 						AdiWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::provider>& ws) noexcept
 	{
-		constexpr std::size_t dim = ProblemT::dimensions;
+		constexpr auto dim = ProblemT::dimensions;
 		static_assert(dim == 2 || dim == 3, "ADI integrators require a 2D or 3D PDE problem");
 		using RealT = typename ProblemT::RealType;
 		constexpr la::MemoryDomain provider = ProblemT::provider;
@@ -432,14 +438,14 @@ namespace pde
 		static_assert(std::is_same_v<AdvScheme, Central2> || std::is_same_v<AdvScheme, Upwind1>, "ADI integrators require Central2 or Upwind1 advection");
 
 		const auto vel = ProblemVelocity(problem);
-		const RealT diff = ProblemDiffusion(problem);
+		const auto diff = ProblemDiffusion(problem);
 		constexpr la::MemoryDomain domain = provider;
 
 		if constexpr (std::is_same_v<TimeSchemeT, PeacemanRachfordAdi>)
 		{
 			static_assert(dim == 2, "PeacemanRachfordAdi is defined for 2D problems; use DouglasRachfordAdi or HundsdorferVerwerAdi for 3D");
 			ws.EnsureAllocated(problem.grid, false);
-			const RealT halfDt = RealT { 0.5 } * dt;
+			const auto halfDt = RealT { 0.5 } * dt;
 
 			AdiAxisSolver<RealT, domain> solverX {};
 			AdiAxisSolver<RealT, domain> solverY {};
@@ -454,12 +460,12 @@ namespace pde
 
 			// Half-step 1: (I - 0.5*dt*Lx) u* = u^n + 0.5*dt*Ly(u^n)
 			ApplyDirectionalOperator<1, AdvScheme>(ws.bufA, uCurr, problem.grid, vel[1], diff, problem.bc, ws.spatialScratch);
-			AddEqualField<2>(ws.bufA, uCurr, RealT { 1 }, halfDt);
+			AddEqualField<2>(ws.bufA, uCurr, 1, halfDt);
 			solverX.template SolveInPlace<0, AdvScheme>(ws.bufA, problem.grid, vel[0], diff, problem.bc, halfDt, ws.gatherMat);
 
 			// Half-step 2: (I - 0.5*dt*Ly) u^{n+1} = u* + 0.5*dt*Lx(u*)
 			ApplyDirectionalOperator<0, AdvScheme>(ws.bufB, ws.bufA, problem.grid, vel[0], diff, problem.bc, ws.spatialScratch);
-			AddEqualField<2>(ws.bufB, ws.bufA, RealT { 1 }, halfDt);
+			AddEqualField<2>(ws.bufB, ws.bufA, 1, halfDt);
 			solverY.template SolveInPlace<1, AdvScheme>(ws.bufB, problem.grid, vel[1], diff, problem.bc, halfDt, ws.gatherMat);
 
 			uNext.CopyFrom(ws.bufB);
@@ -467,11 +473,11 @@ namespace pde
 		else if constexpr (std::is_same_v<TimeSchemeT, DouglasRachfordAdi>)
 		{
 			ws.EnsureAllocated(problem.grid, false);
-			const RealT alpha = RealT { 0.5 } * dt;
+			const auto alpha = RealT { 0.5 } * dt;
 
 			// y0 = u^n + dt * L(u^n)
 			EvaluateRhs<SpaceSchemeT>(ws.bufA, uCurr, problem, ws.spatialScratch);
-			AddEqualField<dim>(ws.bufA, uCurr, RealT { 1 }, dt);
+			AddEqualField<dim>(ws.bufA, uCurr, 1, dt);
 
 			// Sweep X
 			{
@@ -524,8 +530,8 @@ namespace pde
 		else if constexpr (std::is_same_v<TimeSchemeT, HundsdorferVerwerAdi>)
 		{
 			ws.EnsureAllocated(problem.grid, true);
-			constexpr RealT theta = HundsdorferVerwerTheta<RealT>();
-			const RealT alpha = theta * dt;
+			constexpr auto theta = HundsdorferVerwerTheta<RealT>();
+			const auto alpha = theta * dt;
 
 			// Factor axis solvers ONCE and reuse for both predictor and corrector sweeps
 			AdiAxisSolver<RealT, domain> solverX {};
@@ -552,7 +558,7 @@ namespace pde
 
 			// Predictor: y0 = u^n + dt * L(u^n)
 			EvaluateRhs<SpaceSchemeT>(ws.bufC, uCurr, problem, ws.spatialScratch);
-			AddEqualField<dim>(ws.bufC, uCurr, RealT { 1 }, dt);
+			AddEqualField<dim>(ws.bufC, uCurr, 1, dt);
 			ws.bufA.CopyFrom(ws.bufC);
 
 			// Predictor sweeps

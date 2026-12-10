@@ -39,8 +39,11 @@ namespace pde
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct SpaceTimeWorkspace
 	{
+		// Intermediate field buffer for predictor or dimensional-sweep stages.
 		FieldStorageT<DimT, RealT, ProviderT> scratch {};
+		// Padded 1D line buffer for host stencil evaluations.
 		std::vector<RealT> lineBuf {};
+		// Host buffer for half-step cell interface values.
 		std::vector<RealT> halfBuf {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid) noexcept
@@ -56,13 +59,12 @@ namespace pde
 		inline void StepLaxFriedrichsLine1D(RealT* const __restrict uOut, const std::size_t strideOut, const RealT* const __restrict uPadded, const std::size_t n,
 											const RealT h, const RealT velocity, const RealT dt) noexcept
 		{
-			const RealT* const __restrict u = uPadded + 1;
-			const RealT lambda = dt / (RealT { 2 } * h);
+			const auto lambda = dt / (2 * h);
 			for (std::size_t i = 0; i < n; ++i)
 			{
-				const RealT fPlus = EvalFlux<RealT, FluxTypeT>(u[i + 1], velocity);
-				const RealT fMinus = EvalFlux<RealT, FluxTypeT>(u[i - 1], velocity);
-				uOut[i * strideOut] = RealT { 0.5 } * (u[i + 1] + u[i - 1]) - lambda * (fPlus - fMinus);
+				const auto fPlus = EvalFlux<RealT, FluxTypeT>(uPadded[i + 2], velocity);
+				const auto fMinus = EvalFlux<RealT, FluxTypeT>(uPadded[i], velocity);
+				uOut[i * strideOut] = RealT { 0.5 } * (uPadded[i + 2] + uPadded[i]) - lambda * (fPlus - fMinus);
 			}
 		}
 
@@ -71,24 +73,22 @@ namespace pde
 		inline void StepLaxWendroffLine1D(RealT* const __restrict uOut, const std::size_t strideOut, const RealT* const __restrict uPadded, RealT* const __restrict uHalf,
 										  const std::size_t n, const RealT h, const RealT velocity, const RealT dt) noexcept
 		{
-			const RealT* const __restrict u = uPadded + 1;
-			const RealT halfLambda = RealT { 0.5 } * dt / h;
-			const RealT lambda = dt / h;
+			const auto halfLambda = RealT { 0.5 } * dt / h;
+			const auto lambda = dt / h;
 
-			// Half-step at interfaces i - 1/2 for i = 0..n (n + 1 interfaces)
+			// Half-step at interfaces k = 0..n between uPadded[k] and uPadded[k + 1]
 			for (std::size_t k = 0; k <= n; ++k)
 			{
-				const std::ptrdiff_t idx = static_cast<std::ptrdiff_t>(k) - 1;
-				const RealT fL = EvalFlux<RealT, FluxTypeT>(u[idx], velocity);
-				const RealT fR = EvalFlux<RealT, FluxTypeT>(u[idx + 1], velocity);
-				uHalf[k] = RealT { 0.5 } * (u[idx] + u[idx + 1]) - halfLambda * (fR - fL);
+				const auto fL = EvalFlux<RealT, FluxTypeT>(uPadded[k], velocity);
+				const auto fR = EvalFlux<RealT, FluxTypeT>(uPadded[k + 1], velocity);
+				uHalf[k] = RealT { 0.5 } * (uPadded[k] + uPadded[k + 1]) - halfLambda * (fR - fL);
 			}
 
 			for (std::size_t i = 0; i < n; ++i)
 			{
-				const RealT fL = EvalFlux<RealT, FluxTypeT>(uHalf[i], velocity);
-				const RealT fR = EvalFlux<RealT, FluxTypeT>(uHalf[i + 1], velocity);
-				uOut[i * strideOut] = u[i] - lambda * (fR - fL);
+				const auto fL = EvalFlux<RealT, FluxTypeT>(uHalf[i], velocity);
+				const auto fR = EvalFlux<RealT, FluxTypeT>(uHalf[i + 1], velocity);
+				uOut[i * strideOut] = uPadded[i + 1] - lambda * (fR - fL);
 			}
 		}
 
@@ -97,24 +97,22 @@ namespace pde
 		inline void StepMacCormackLine1D(RealT* const __restrict uOut, const std::size_t strideOut, const RealT* const __restrict uPadded, RealT* const __restrict uPred,
 										 const std::size_t n, const RealT h, const RealT velocity, const RealT dt) noexcept
 		{
-			const RealT* const __restrict u = uPadded + 1;
-			const RealT lambda = dt / h;
+			const auto lambda = dt / h;
 
-			// Forward-difference predictor at indices -1..n-1 (stored at uPred[0..n])
+			// Forward-difference predictor at uPadded[0..n] (stored at uPred[0..n])
 			for (std::size_t k = 0; k <= n; ++k)
 			{
-				const std::ptrdiff_t idx = static_cast<std::ptrdiff_t>(k) - 1;
-				const RealT f0 = EvalFlux<RealT, FluxTypeT>(u[idx], velocity);
-				const RealT f1 = EvalFlux<RealT, FluxTypeT>(u[idx + 1], velocity);
-				uPred[k] = u[idx] - lambda * (f1 - f0);
+				const auto f0 = EvalFlux<RealT, FluxTypeT>(uPadded[k], velocity);
+				const auto f1 = EvalFlux<RealT, FluxTypeT>(uPadded[k + 1], velocity);
+				uPred[k] = uPadded[k] - lambda * (f1 - f0);
 			}
 
 			// Backward-difference corrector
 			for (std::size_t i = 0; i < n; ++i)
 			{
-				const RealT fCurr = EvalFlux<RealT, FluxTypeT>(uPred[i + 1], velocity);
-				const RealT fPrev = EvalFlux<RealT, FluxTypeT>(uPred[i], velocity);
-				uOut[i * strideOut] = RealT { 0.5 } * (u[i] + uPred[i + 1] - lambda * (fCurr - fPrev));
+				const auto fCurr = EvalFlux<RealT, FluxTypeT>(uPred[i + 1], velocity);
+				const auto fPrev = EvalFlux<RealT, FluxTypeT>(uPred[i], velocity);
+				uOut[i * strideOut] = RealT { 0.5 } * (uPadded[i + 1] + uPred[i + 1] - lambda * (fCurr - fPrev));
 			}
 		}
 	}	 // namespace host::kernel
@@ -152,8 +150,8 @@ namespace pde
 		else if constexpr (DimT == 2)
 		{
 			ws.EnsureAllocated(problem.grid);
-			const std::size_t nx = problem.grid.Count(0);
-			const std::size_t ny = problem.grid.Count(1);
+			const auto nx = problem.grid.Count(0);
+			const auto ny = problem.grid.Count(1);
 
 			const auto sweepX = [&](auto&& dst, const auto& src, const RealT subDt)
 			{
@@ -185,9 +183,9 @@ namespace pde
 		else
 		{
 			ws.EnsureAllocated(problem.grid);
-			const std::size_t nx = problem.grid.Count(0);
-			const std::size_t ny = problem.grid.Count(1);
-			const std::size_t nz = problem.grid.Count(2);
+			const auto nx = problem.grid.Count(0);
+			const auto ny = problem.grid.Count(1);
+			const auto nz = problem.grid.Count(2);
 
 			const auto sweepX = [&](auto&& dst, const auto& src, const RealT subDt)
 			{

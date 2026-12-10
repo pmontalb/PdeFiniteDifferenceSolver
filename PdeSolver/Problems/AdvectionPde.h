@@ -25,8 +25,13 @@ namespace pde
 		static constexpr std::size_t timeOrder = 1;
 		static constexpr AdvectionFluxType fluxType = FluxTypeT;
 
+		// Spatial grid on which the advection equation is discretized.
 		Grid<DimT, RealT> grid {};
+
+		// Constant advection velocity vector along each axis.
 		std::array<RealT, DimT> velocity {};
+
+		// Boundary conditions on all domain faces.
 		BoundarySet<DimT, RealT> bc = BoundarySet<DimT, RealT>::Periodic();
 	};
 

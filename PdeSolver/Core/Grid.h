@@ -14,8 +14,11 @@ namespace pde
 	template<std::floating_point RealT = double>
 	struct AxisSpec
 	{
-		RealT min = RealT { 0 };
-		RealT max = RealT { 1 };
+		// Lower coordinate bound of the axis.
+		RealT min = 0;
+		// Upper coordinate bound of the axis.
+		RealT max = 1;
+		// Number of grid nodes along the axis.
 		std::size_t count = 128;
 	};
 
@@ -39,7 +42,7 @@ namespace pde
 				assert(spec.max > spec.min);
 
 				std::vector<RealT> axisCoords(spec.count);
-				const RealT dx = (spec.max - spec.min) / static_cast<RealT>(spec.count - 1);
+				const auto dx = (spec.max - spec.min) / static_cast<RealT>(spec.count - 1);
 				for (std::size_t i = 0; i + 1 < spec.count; ++i)
 					axisCoords[i] = spec.min + static_cast<RealT>(i) * dx;
 				if (spec.count > 0)
@@ -78,7 +81,7 @@ namespace pde
 				assert(spec.max > spec.min);
 
 				std::vector<RealT> axisCoords(spec.count);
-				const RealT dx = (spec.max - spec.min) / static_cast<RealT>(spec.count);
+				const auto dx = (spec.max - spec.min) / static_cast<RealT>(spec.count);
 				for (std::size_t i = 0; i < spec.count; ++i)
 					axisCoords[i] = spec.min + static_cast<RealT>(i) * dx;
 				coords[axis] = std::move(axisCoords);
@@ -116,8 +119,8 @@ namespace pde
 				std::vector<RealT> axisSpacings(axisCoords.size() - 1);
 				for (std::size_t i = 0; i + 1 < axisCoords.size(); ++i)
 				{
-					const RealT h = axisCoords[i + 1] - axisCoords[i];
-					assert(h > RealT { 0 });
+					const auto h = axisCoords[i + 1] - axisCoords[i];
+					assert(h > 0);
 					axisSpacings[i] = h;
 				}
 				grid._spacings[axis] = std::move(axisSpacings);

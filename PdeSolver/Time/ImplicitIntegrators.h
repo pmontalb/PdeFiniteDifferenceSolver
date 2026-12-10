@@ -161,8 +161,8 @@ namespace pde
 		double a = 0.4358665;
 		for (int i = 0; i < 12; ++i)
 		{
-			const double f = ((a - 3.0) * a + 1.5) * a - (1.0 / 6.0);
-			const double df = (3.0 * a - 6.0) * a + 1.5;
+			const auto f = ((a - 3.0) * a + 1.5) * a - (1.0 / 6.0);
+			const auto df = (3.0 * a - 6.0) * a + 1.5;
 			a -= f / df;
 		}
 		return static_cast<RealT>(a);
@@ -171,15 +171,25 @@ namespace pde
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct ImplicitWorkspace
 	{
+		// Scratch buffer for right-hand side evaluations.
 		FieldStorageT<DimT, RealT, ProviderT> rhs {};
+		// First stage field buffer for multi-stage implicit schemes.
 		FieldStorageT<DimT, RealT, ProviderT> stage1 {};
+		// Second stage field buffer for multi-stage implicit schemes.
 		FieldStorageT<DimT, RealT, ProviderT> stage2 {};
+		// Third stage field buffer for multi-stage implicit schemes.
 		FieldStorageT<DimT, RealT, ProviderT> stage3 {};
+		// Previous-step solution field for BDF2.
 		FieldStorageT<DimT, RealT, ProviderT> uPrev {};
+		// Circular history of past RHS evaluations for Adams-Moulton.
 		std::array<FieldStorageT<DimT, RealT, ProviderT>, 3> rhsHistory {};
-		RealT dtPrev = RealT { 0 };
+		// Time step size used in the previous step.
+		RealT dtPrev = 0;
+		// Whether valid previous-step history is available for BDF2.
 		bool hasPrev = false;
+		// Number of populated entries in the RHS history buffer.
 		std::size_t historyCount = 0;
+		// Reusable spatial scratch buffers for operator application.
 		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const std::size_t numStages, const bool needHistory = false, const std::size_t numRhsHist = 0) noexcept
@@ -204,7 +214,7 @@ namespace pde
 		void ResetHistory() noexcept
 		{
 			hasPrev = false;
-			dtPrev = RealT { 0 };
+			dtPrev = 0;
 			historyCount = 0;
 		}
 	};
@@ -214,7 +224,7 @@ namespace pde
 	inline void StepImplicit(auto&& uNext, const auto& uCurr, const typename ProblemT::RealType dt, const ProblemT& problem,
 							 ImplicitWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::provider>& ws) noexcept
 	{
-		constexpr std::size_t dim = ProblemT::dimensions;
+		constexpr auto dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
 		constexpr la::MemoryDomain provider = ProblemT::provider;
 		using AdvScheme = typename SpaceSchemeTraits<SpaceSchemeT>::AdvectionScheme;
@@ -223,8 +233,8 @@ namespace pde
 		static_assert(std::is_same_v<AdvScheme, Central2> || std::is_same_v<AdvScheme, Upwind1>, "Implicit integrators require Central2 or Upwind1 advection");
 
 		const auto vel = ProblemVelocity(problem);
-		const RealT diff = ProblemDiffusion(problem);
-		constexpr bool isSym = isSymmetricLinearProblem<ProblemT>;
+		const auto diff = ProblemDiffusion(problem);
+		constexpr auto isSym = isSymmetricLinearProblem<ProblemT>;
 
 		if constexpr (std::is_same_v<TimeSchemeT, ImplicitEuler>)
 		{
@@ -254,10 +264,10 @@ namespace pde
 		else if constexpr (std::is_same_v<TimeSchemeT, TrapezoidalRule>)
 		{
 			ws.EnsureAllocated(problem.grid, 0);
-			const RealT halfDt = RealT { 0.5 } * dt;
+			const auto halfDt = RealT { 0.5 } * dt;
 
 			EvaluateRhs<SpaceSchemeT>(ws.rhs, uCurr, problem, ws.spatialScratch);
-			AddEqualField<dim>(ws.rhs, uCurr, RealT { 1 }, halfDt);
+			AddEqualField<dim>(ws.rhs, uCurr, 1, halfDt);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, halfDt);
 
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
@@ -282,7 +292,7 @@ namespace pde
 		else if constexpr (std::is_same_v<TimeSchemeT, ImplicitMidpoint>)
 		{
 			ws.EnsureAllocated(problem.grid, 1);
-			const RealT halfDt = RealT { 0.5 } * dt;
+			const auto halfDt = RealT { 0.5 } * dt;
 
 			ws.rhs.CopyFrom(uCurr);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, halfDt);
@@ -308,15 +318,15 @@ namespace pde
 			// u^{n+1} = 2 * u^{n+1/2} - u^n
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
-			AddEqualField<dim>(uNext, ws.stage1, RealT { 2 }, RealT { -1 });
+			AddEqualField<dim>(uNext, ws.stage1, 2, -1);
 		}
 		else if constexpr (isCompositeBdf2Scheme<TimeSchemeT>)
 		{
 			using StageSolver = typename TimeSchemeT::StageSolver;
 			ws.EnsureAllocated(problem.grid, 2);
 
-			constexpr RealT gamma = CompositeBdf2Gamma<RealT>();
-			const RealT alpha = RealT { 0.5 } * gamma * dt;
+			constexpr auto gamma = CompositeBdf2Gamma<RealT>();
+			const auto alpha = RealT { 0.5 } * gamma * dt;
 
 			// Factor (I - 0.5 * gamma * dt * L) ONCE for both stages
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
@@ -332,7 +342,7 @@ namespace pde
 			if constexpr (std::is_same_v<StageSolver, TrapezoidalRule>)
 			{
 				EvaluateRhs<SpaceSchemeT>(ws.rhs, uCurr, problem, ws.spatialScratch);
-				AddEqualField<dim>(ws.rhs, uCurr, RealT { 1 }, alpha);
+				AddEqualField<dim>(ws.rhs, uCurr, 1, alpha);
 				AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
 				ws.stage1.CopyFrom(uCurr);
@@ -359,13 +369,13 @@ namespace pde
 				}
 
 				ws.stage1.CopyFrom(uCurr);
-				AddEqualField<dim>(ws.stage1, ws.stage2, RealT { 2 }, RealT { -1 });
+				AddEqualField<dim>(ws.stage1, ws.stage2, 2, -1);
 			}
 
 			// Stage 2 (BDF2): (I - alpha * L) u^{n+1} = c1 * u1 + c0 * u^n + alpha * b_bc
-			constexpr RealT denom = gamma * (RealT { 2 } - gamma);
-			constexpr RealT c1 = RealT { 1 } / denom;
-			constexpr RealT c0 = -((RealT { 1 } - gamma) * (RealT { 1 } - gamma)) / denom;
+			constexpr auto denom = gamma * (2 - gamma);
+			constexpr auto c1 = 1 / denom;
+			constexpr auto c0 = -((1 - gamma) * (1 - gamma)) / denom;
 
 			ws.rhs.CopyFrom(uCurr);
 			AddEqualField<dim>(ws.rhs, ws.stage1, c1, c0);
@@ -385,8 +395,8 @@ namespace pde
 			using StageSolver = typename TimeSchemeT::StageSolver;
 			ws.EnsureAllocated(problem.grid, 2);
 
-			constexpr RealT alphaCoeff = CompositeBdf3Alpha<RealT>();
-			const RealT alpha = alphaCoeff * dt;
+			constexpr auto alphaCoeff = CompositeBdf3Alpha<RealT>();
+			const auto alpha = alphaCoeff * dt;
 
 			// Factor (I - alphaCoeff * dt * L) ONCE for all 3 stages
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
@@ -403,7 +413,7 @@ namespace pde
 				if constexpr (std::is_same_v<StageSolver, TrapezoidalRule>)
 				{
 					EvaluateRhs<SpaceSchemeT>(ws.rhs, src, problem, ws.spatialScratch);
-					AddEqualField<dim>(ws.rhs, src, RealT { 1 }, alpha);
+					AddEqualField<dim>(ws.rhs, src, 1, alpha);
 					AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, alpha);
 
 					dst.CopyFrom(src);
@@ -430,7 +440,7 @@ namespace pde
 					}
 
 					// dst = 2 * dst - src
-					AddEqualField<dim>(dst, src, RealT { -1 }, RealT { 2 });
+					AddEqualField<dim>(dst, src, -1, 2);
 				}
 			};
 
@@ -440,13 +450,13 @@ namespace pde
 			advanceSubStage(ws.stage2, ws.stage1);
 
 			// Stage 3: L-stable 3rd-order BDF combination matching R(z) = (1 + b1*z + b2*z^2) / (1 - alpha*z)^3
-			constexpr RealT b1 = RealT { 1 } - RealT { 3 } * alphaCoeff;
-			constexpr RealT b2 = RealT { 0.5 } - RealT { 3 } * alphaCoeff + RealT { 3 } * alphaCoeff * alphaCoeff;
-			constexpr RealT b1OverA = b1 / alphaCoeff;
-			constexpr RealT b2OverA2 = b2 / (alphaCoeff * alphaCoeff);
-			constexpr RealT c0 = RealT { 0.25 } * (RealT { 1 } + b2OverA2 - b1OverA);
-			constexpr RealT c1 = RealT { 0.5 } * (RealT { 1 } - b2OverA2);
-			constexpr RealT c2 = RealT { 0.25 } * (RealT { 1 } + b2OverA2 + b1OverA);
+			constexpr auto b1 = 1 - 3 * alphaCoeff;
+			constexpr auto b2 = RealT { 0.5 } - 3 * alphaCoeff + 3 * alphaCoeff * alphaCoeff;
+			constexpr auto b1OverA = b1 / alphaCoeff;
+			constexpr auto b2OverA2 = b2 / (alphaCoeff * alphaCoeff);
+			constexpr auto c0 = RealT { 0.25 } * (1 + b2OverA2 - b1OverA);
+			constexpr auto c1 = RealT { 0.5 } * (1 - b2OverA2);
+			constexpr auto c2 = RealT { 0.25 } * (1 + b2OverA2 + b1OverA);
 
 			ws.rhs.CopyFrom(uCurr);
 			ws.rhs.Scale(c0);
@@ -478,11 +488,11 @@ namespace pde
 			}
 
 			// Variable-step BDF2 with ratio r = dt / dtPrev
-			const RealT r = dt / ws.dtPrev;
-			const RealT alpha0 = (RealT { 1 } + RealT { 2 } * r) / (RealT { 1 } + r);
-			const RealT cCurr = (RealT { 1 } + r) / alpha0;
-			const RealT cPrev = -(r * r) / ((RealT { 1 } + r) * alpha0);
-			const RealT effDt = dt / alpha0;
+			const auto r = dt / ws.dtPrev;
+			const auto alpha0 = (1 + 2 * r) / (1 + r);
+			const auto cCurr = (1 + r) / alpha0;
+			const auto cPrev = -(r * r) / ((1 + r) * alpha0);
+			const auto effDt = dt / alpha0;
 
 			ws.rhs.CopyFrom(uCurr);
 			AddEqualField<dim>(ws.rhs, ws.uPrev, cPrev, cCurr);
@@ -517,11 +527,11 @@ namespace pde
 			//   a11 = a22 = 1/4, a12 = 1/4 - sqrt(3)/6, a21 = 1/4 + sqrt(3)/6, b1 = b2 = 1/2
 			// Solved via block-Gauss-Seidel preconditioned by (I - 0.25*dt*A) (spectral radius <= 1/3 for all Re(z) <= 0).
 			ws.EnsureAllocated(problem.grid, 3);
-			constexpr RealT sqrt3Over6 = GaussLegendreSqrt3Over6<RealT>();
-			constexpr RealT a11 = RealT { 0.25 };
-			constexpr RealT a12 = a11 - sqrt3Over6;
-			constexpr RealT a21 = a11 + sqrt3Over6;
-			const RealT alpha = a11 * dt;
+			constexpr auto sqrt3Over6 = GaussLegendreSqrt3Over6<RealT>();
+			constexpr auto a11 = RealT { 0.25 };
+			constexpr auto a12 = a11 - sqrt3Over6;
+			constexpr auto a21 = a11 + sqrt3Over6;
+			const auto alpha = a11 * dt;
 
 			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
@@ -537,7 +547,7 @@ namespace pde
 			ws.stage2.CopyFrom(ws.stage1);
 
 			// 28 block-GS sweeps reduce residual by (1/3)^28 < 4e-14 even for infinitely stiff modes
-			constexpr int maxSweeps = std::is_same_v<RealT, float> ? 14 : 28;
+			constexpr auto maxSweeps = std::is_same_v<RealT, float> ? 14 : 28;
 			for (int sweep = 0; sweep < maxSweeps; ++sweep)
 			{
 				// (I - 0.25*dt*A) k1 = L(u^n + a12*dt*k2)
@@ -572,14 +582,14 @@ namespace pde
 		}
 		else if constexpr (isAdamsMoultonScheme<TimeSchemeT>)
 		{
-			constexpr std::size_t order = TimeSchemeT::order;
+			constexpr auto order = TimeSchemeT::order;
 			if constexpr (order == 2)
 			{
 				StepImplicit<TrapezoidalRule, SpaceSchemeT>(uNext, uCurr, dt, problem, ws);
 			}
 			else
 			{
-				constexpr std::size_t numHist = order - 1;
+				constexpr auto numHist = order - 1;
 				ws.EnsureAllocated(problem.grid, 3, false, numHist);
 
 				// Shift f history right and evaluate f^n = L(u^n) into rhsHistory[0]
@@ -636,12 +646,12 @@ namespace pde
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, RichardsonExtrapolation2> || std::is_same_v<TimeSchemeT, RichardsonExtrapolation3>)
 		{
-			constexpr bool isOrder3 = std::is_same_v<TimeSchemeT, RichardsonExtrapolation3>;
+			constexpr auto isOrder3 = std::is_same_v<TimeSchemeT, RichardsonExtrapolation3>;
 			ws.EnsureAllocated(problem.grid, isOrder3 ? 3 : 2);
 
 			const auto advanceSubsteps = [&](auto&& dst, const std::size_t nSub) -> bool
 			{
-				const RealT subDt = dt / static_cast<RealT>(nSub);
+				const auto subDt = dt / static_cast<RealT>(nSub);
 				FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, subDt))
 					return false;	 // LCOV_EXCL_LINE
@@ -669,7 +679,7 @@ namespace pde
 			{
 				// u^{n+1} = 2 * u_2 - u_1 (2nd-order L-stable)
 				uNext.CopyFrom(ws.stage2);
-				AddEqualField<dim>(uNext, ws.stage1, RealT { -1 }, RealT { 2 });
+				AddEqualField<dim>(uNext, ws.stage1, -1, 2);
 			}
 			else
 			{
@@ -683,7 +693,7 @@ namespace pde
 				// u^{n+1} = (8/3) * u_4 - 2 * u_2 + (1/3) * u_1 (3rd-order L-stable)
 				uNext.CopyFrom(ws.stage3);
 				uNext.Scale(static_cast<RealT>(8) / static_cast<RealT>(3));
-				AddEqualField<dim>(uNext, ws.stage2, RealT { -2 });
+				AddEqualField<dim>(uNext, ws.stage2, -2);
 				AddEqualField<dim>(uNext, ws.stage1, static_cast<RealT>(1) / static_cast<RealT>(3));
 			}
 		}
@@ -695,26 +705,26 @@ namespace pde
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
 
-			constexpr RealT alphaCoeff = CompositeBdf3Alpha<RealT>();
-			constexpr RealT b1 = 1 - 3 * alphaCoeff;
-			constexpr RealT b2 = RealT { 0.5 } - 3 * alphaCoeff + 3 * alphaCoeff * alphaCoeff;
-			constexpr RealT b1OverA = b1 / alphaCoeff;
-			constexpr RealT b2OverA2 = b2 / (alphaCoeff * alphaCoeff);
-			constexpr RealT c0 = RealT { 0.25 } * (1 + b2OverA2 - b1OverA);
-			constexpr RealT c1 = RealT { 0.5 } * (1 - b2OverA2);
-			constexpr RealT c2 = RealT { 0.25 } * (1 + b2OverA2 + b1OverA);
+			constexpr auto alphaCoeff = CompositeBdf3Alpha<RealT>();
+			constexpr auto b1 = 1 - 3 * alphaCoeff;
+			constexpr auto b2 = RealT { 0.5 } - 3 * alphaCoeff + 3 * alphaCoeff * alphaCoeff;
+			constexpr auto b1OverA = b1 / alphaCoeff;
+			constexpr auto b2OverA2 = b2 / (alphaCoeff * alphaCoeff);
+			constexpr auto c0 = RealT { 0.25 } * (1 + b2OverA2 - b1OverA);
+			constexpr auto c1 = RealT { 0.5 } * (1 - b2OverA2);
+			constexpr auto c2 = RealT { 0.25 } * (1 + b2OverA2 + b1OverA);
 
 			// Embedded 2nd-order weights matching 1 + z + 0.5*z^2 from (u0, u1, u2)
-			constexpr RealT a2 = alphaCoeff * alphaCoeff;
-			constexpr RealT e2 = (1 - 2 * alphaCoeff) / (8 * a2);
-			constexpr RealT e1 = (4 * alphaCoeff - 1) / (4 * a2);
-			constexpr RealT e0 = 1 - e1 - e2;
+			constexpr auto a2 = alphaCoeff * alphaCoeff;
+			constexpr auto e2 = (1 - 2 * alphaCoeff) / (8 * a2);
+			constexpr auto e1 = (4 * alphaCoeff - 1) / (4 * a2);
+			constexpr auto e0 = 1 - e1 - e2;
 
-			constexpr RealT atol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-6);
-			constexpr RealT rtol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-6);
-			constexpr RealT safety = RealT { 0.9 };
-			const RealT minH = dt * static_cast<RealT>(1e-5);
-			const RealT sqrtCount = std::sqrt(static_cast<RealT>(FieldElementCount<dim>(uNext)));
+			constexpr auto atol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-6);
+			constexpr auto rtol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-6);
+			constexpr auto safety = RealT { 0.9 };
+			const auto minH = dt * static_cast<RealT>(1e-5);
+			const auto sqrtCount = std::sqrt(static_cast<RealT>(FieldElementCount<dim>(uNext)));
 
 			RealT remaining = dt;
 			RealT h = dt;
@@ -723,7 +733,7 @@ namespace pde
 				if (h > remaining)
 					h = remaining;
 
-				const RealT alpha = alphaCoeff * h;
+				const auto alpha = alphaCoeff * h;
 				FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 				{
@@ -771,9 +781,9 @@ namespace pde
 				AddEqualField<dim>(ws.rhs, ws.stage1, -e1);
 				AddEqualField<dim>(ws.rhs, ws.stage2, -e2);
 
-				const RealT errNorm = ws.rhs.EuclideanNorm() / sqrtCount;
-				const RealT uNorm = uNext.EuclideanNorm() / sqrtCount;
-				const RealT tol = atol + rtol * uNorm;
+				const auto errNorm = ws.rhs.EuclideanNorm() / sqrtCount;
+				const auto uNorm = uNext.EuclideanNorm() / sqrtCount;
+				const auto tol = atol + rtol * uNorm;
 
 				if (errNorm <= tol || h <= minH)
 				{
@@ -781,8 +791,8 @@ namespace pde
 					remaining -= h;
 				}
 
-				const RealT ratio = (errNorm > 0) ? std::pow(tol / errNorm, static_cast<RealT>(1) / static_cast<RealT>(3)) : 4;
-				const RealT factor = std::clamp(safety * ratio, RealT { 0.25 }, static_cast<RealT>(4));
+				const auto ratio = (errNorm > 0) ? std::pow(tol / errNorm, static_cast<RealT>(1) / static_cast<RealT>(3)) : 4;
+				const auto factor = std::clamp(safety * ratio, RealT { 0.25 }, static_cast<RealT>(4));
 				h = std::max(minH, h * factor);
 			}
 		}

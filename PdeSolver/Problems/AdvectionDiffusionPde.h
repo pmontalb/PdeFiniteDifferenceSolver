@@ -21,9 +21,16 @@ namespace pde
 		static constexpr la::MemoryDomain provider = ProviderT;
 		static constexpr std::size_t timeOrder = 1;
 
+		// Spatial grid on which the equation is discretized.
 		Grid<DimT, RealT> grid {};
+
+		// Constant advection velocity vector along each axis.
 		std::array<RealT, DimT> velocity {};
+
+		// Isotropic scalar diffusion coefficient.
 		RealT diffusion = RealT { 0.01 };
+
+		// Boundary conditions on all domain faces.
 		BoundarySet<DimT, RealT> bc = BoundarySet<DimT, RealT>::Periodic();
 	};
 

@@ -43,15 +43,25 @@ namespace pde
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct ImexWorkspace
 	{
+		// Scratch buffer for right-hand side evaluations.
 		FieldStorageT<DimT, RealT, ProviderT> rhs {};
+		// Explicit right-hand side at the start of the step.
 		FieldStorageT<DimT, RealT, ProviderT> f0 {};
+		// Explicit right-hand side at the intermediate stage.
 		FieldStorageT<DimT, RealT, ProviderT> f1 {};
+		// Implicit right-hand side at the intermediate stage.
 		FieldStorageT<DimT, RealT, ProviderT> g1 {};
+		// Intermediate stage solution field.
 		FieldStorageT<DimT, RealT, ProviderT> u1 {};
+		// Solution field from the previous step for multistep SBDF2.
 		FieldStorageT<DimT, RealT, ProviderT> uPrev {};
+		// Explicit right-hand side from the previous step for multistep SBDF2.
 		FieldStorageT<DimT, RealT, ProviderT> fPrev {};
-		RealT dtPrev = RealT { 0 };
+		// Time step size used in the previous step.
+		RealT dtPrev = 0;
+		// Whether valid previous-step history is available for SBDF2.
 		bool hasPrev = false;
+		// Reusable spatial scratch buffers for operator application.
 		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needHistory) noexcept
@@ -78,7 +88,7 @@ namespace pde
 		void ResetHistory() noexcept
 		{
 			hasPrev = false;
-			dtPrev = RealT { 0 };
+			dtPrev = 0;
 		}
 	};
 
@@ -91,15 +101,15 @@ namespace pde
 		static_assert(std::is_same_v<DiffScheme, Central2>, "IMEX integrators require Central2 for the implicit diffusion part");
 
 		std::array<RealT, DimT> zeroVel {};
-		zeroVel.fill(RealT { 0 });
+		zeroVel.fill(0);
 
 		if constexpr (std::is_same_v<TimeSchemeT, ImexArk2>)
 		{
 			ws.EnsureAllocated(problem.grid, false);
 
-			constexpr RealT gamma = ImexArk2Gamma<RealT>();
-			constexpr RealT delta = RealT { 1 } - RealT { 1 } / (RealT { 2 } * gamma);
-			const RealT alpha = gamma * dt;
+			constexpr auto gamma = ImexArk2Gamma<RealT>();
+			constexpr auto delta = 1 - 1 / (2 * gamma);
+			const auto alpha = gamma * dt;
 
 			// Factor pure symmetric diffusion operator (I - gamma * dt * D * L) ONCE for both stages
 			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
@@ -132,8 +142,8 @@ namespace pde
 
 			ws.rhs.CopyFrom(uCurr);
 			AddEqualField<DimT>(ws.rhs, ws.f0, delta * dt);
-			AddEqualField<DimT>(ws.rhs, ws.f1, (RealT { 1 } - delta) * dt);
-			AddEqualField<DimT>(ws.rhs, ws.g1, (RealT { 1 } - gamma) * dt);
+			AddEqualField<DimT>(ws.rhs, ws.f1, (1 - delta) * dt);
+			AddEqualField<DimT>(ws.rhs, ws.g1, (1 - gamma) * dt);
 			AddBoundaryRhs<Central2>(ws.rhs, problem.grid, zeroVel, problem.diffusion, problem.bc, alpha);
 
 			uNext.CopyFrom(ws.u1);
@@ -160,17 +170,17 @@ namespace pde
 			}
 
 			// Variable-step IMEX-SBDF2 with ratio r = dt / dtPrev
-			const RealT r = dt / ws.dtPrev;
-			const RealT alpha0 = (RealT { 1 } + RealT { 2 } * r) / (RealT { 1 } + r);
-			const RealT cCurr = (RealT { 1 } + r) / alpha0;
-			const RealT cPrev = -(r * r) / ((RealT { 1 } + r) * alpha0);
-			const RealT effDt = dt / alpha0;
+			const auto r = dt / ws.dtPrev;
+			const auto alpha0 = (1 + 2 * r) / (1 + r);
+			const auto cCurr = (1 + r) / alpha0;
+			const auto cPrev = -(r * r) / ((1 + r) * alpha0);
+			const auto effDt = dt / alpha0;
 
 			EvaluateExplicitPart<SpaceSchemeT>(ws.f0, uCurr, problem, ws.spatialScratch);
 
 			ws.rhs.CopyFrom(uCurr);
 			AddEqualField<DimT>(ws.rhs, ws.uPrev, cPrev, cCurr);
-			AddEqualField<DimT>(ws.rhs, ws.f0, effDt * (RealT { 1 } + r));
+			AddEqualField<DimT>(ws.rhs, ws.f0, effDt * (1 + r));
 			AddEqualField<DimT>(ws.rhs, ws.fPrev, -effDt * r);
 			AddBoundaryRhs<Central2>(ws.rhs, problem.grid, zeroVel, problem.diffusion, problem.bc, effDt);
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PdeSolver/Core/FieldTypes.h"
+#include "PdeSolver/Core/Macros.h"
 #include "PdeSolver/Kernels/Device/Advection.h"
 #include "PdeSolver/Kernels/Device/Diffusion.h"
 #include "PdeSolver/Kernels/Device/Eno.h"
@@ -34,7 +35,7 @@
 namespace pde::host::kernel
 {
 	template<std::floating_point RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT, bool AccumulateT>
-	LA_ALWAYS_INLINE void ApplyAdvectionLine1D(RealT* const __restrict rhs, const std::size_t strideOut, const RealT* const __restrict uPadded,
+	PDE_ALWAYS_INLINE void ApplyAdvectionLine1D(RealT* const __restrict rhs, const std::size_t strideOut, const RealT* const __restrict uPadded,
 											   const std::vector<RealT>& spacings, const std::size_t n, const RealT velocity) noexcept
 	{
 		if constexpr (std::is_same_v<AdvSchemeT, Upwind1>)
@@ -67,8 +68,8 @@ namespace pde::host::kernel
 	inline void ApplyAdvection1D(RealT* const __restrict rhs, const RealT* const __restrict u, const Grid1D<RealT>& grid, const RealT velocity,
 								 const BoundarySet1D<RealT>& bc, std::vector<RealT>& lineBuf) noexcept
 	{
-		constexpr std::size_t ghost = AdvSchemeT::ghostCells;
-		const std::size_t n = grid.Count(0);
+		constexpr auto ghost = AdvSchemeT::ghostCells;
+		const auto n = grid.Count(0);
 		const auto& hx = grid.Spacings(0);
 
 		if (lineBuf.size() < n + 2 * ghost)
@@ -82,13 +83,13 @@ namespace pde::host::kernel
 	inline void ApplyAdvection2D(RealT* const __restrict rhs, const std::size_t ldRhs, const RealT* const __restrict u, const std::size_t ldU, const Grid2D<RealT>& grid,
 								 const std::array<RealT, 2>& velocity, const BoundarySet2D<RealT>& bc, std::vector<RealT>& lineBuf) noexcept
 	{
-		constexpr std::size_t ghost = AdvSchemeT::ghostCells;
-		const std::size_t nx = grid.Count(0);
-		const std::size_t ny = grid.Count(1);
+		constexpr auto ghost = AdvSchemeT::ghostCells;
+		const auto nx = grid.Count(0);
+		const auto ny = grid.Count(1);
 		const auto& hx = grid.Spacings(0);
 		const auto& hy = grid.Spacings(1);
 
-		const std::size_t maxBuf = std::max(nx, ny) + 2 * ghost;
+		const auto maxBuf = std::max(nx, ny) + 2 * ghost;
 		if (lineBuf.size() < maxBuf)
 			lineBuf.resize(maxBuf);
 
@@ -110,15 +111,15 @@ namespace pde::host::kernel
 								 const std::size_t strideColU, const std::size_t strideSliceU, const Grid3D<RealT>& grid, const std::array<RealT, 3>& velocity,
 								 const BoundarySet3D<RealT>& bc, std::vector<RealT>& lineBuf) noexcept
 	{
-		constexpr std::size_t ghost = AdvSchemeT::ghostCells;
-		const std::size_t nx = grid.Count(0);
-		const std::size_t ny = grid.Count(1);
-		const std::size_t nz = grid.Count(2);
+		constexpr auto ghost = AdvSchemeT::ghostCells;
+		const auto nx = grid.Count(0);
+		const auto ny = grid.Count(1);
+		const auto nz = grid.Count(2);
 		const auto& hx = grid.Spacings(0);
 		const auto& hy = grid.Spacings(1);
 		const auto& hz = grid.Spacings(2);
 
-		const std::size_t maxBuf = std::max({ nx, ny, nz }) + 2 * ghost;
+		const auto maxBuf = std::max({ nx, ny, nz }) + 2 * ghost;
 		if (lineBuf.size() < maxBuf)
 			lineBuf.resize(maxBuf);
 
@@ -126,8 +127,8 @@ namespace pde::host::kernel
 		{
 			for (std::size_t j = 0; j < ny; ++j)
 			{
-				const std::size_t offU = j * strideColU + k * strideSliceU;
-				const std::size_t offR = j * strideColRhs + k * strideSliceRhs;
+				const auto offU = j * strideColU + k * strideSliceU;
+				const auto offR = j * strideColRhs + k * strideSliceRhs;
 				FillGhostCells1D<RealT, ghost>(lineBuf.data(), u + offU, nx, 1, hx.front(), hx.back(), bc.Low(0), bc.High(0));
 				ApplyAdvectionLine1D<RealT, AdvSchemeT, FluxTypeT, AccumulateT>(rhs + offR, 1, lineBuf.data(), hx, nx, velocity[0]);
 			}
@@ -137,8 +138,8 @@ namespace pde::host::kernel
 		{
 			for (std::size_t i = 0; i < nx; ++i)
 			{
-				const std::size_t offU = i + k * strideSliceU;
-				const std::size_t offR = i + k * strideSliceRhs;
+				const auto offU = i + k * strideSliceU;
+				const auto offR = i + k * strideSliceRhs;
 				FillGhostCells1D<RealT, ghost>(lineBuf.data(), u + offU, ny, strideColU, hy.front(), hy.back(), bc.Low(1), bc.High(1));
 				ApplyAdvectionLine1D<RealT, AdvSchemeT, FluxTypeT, true>(rhs + offR, strideColRhs, lineBuf.data(), hy, ny, velocity[1]);
 			}
@@ -148,8 +149,8 @@ namespace pde::host::kernel
 		{
 			for (std::size_t i = 0; i < nx; ++i)
 			{
-				const std::size_t offU = i + j * strideColU;
-				const std::size_t offR = i + j * strideColRhs;
+				const auto offU = i + j * strideColU;
+				const auto offR = i + j * strideColRhs;
 				FillGhostCells1D<RealT, ghost>(lineBuf.data(), u + offU, nz, strideSliceU, hz.front(), hz.back(), bc.Low(2), bc.High(2));
 				ApplyAdvectionLine1D<RealT, AdvSchemeT, FluxTypeT, true>(rhs + offR, strideSliceRhs, lineBuf.data(), hz, nz, velocity[2]);
 			}
@@ -163,7 +164,9 @@ namespace pde
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct SpatialScratch
 	{
+		// Reusable host buffer for padded 1D line stencils.
 		std::vector<RealT> lineBuf {};
+		// Cached device-side grid spacing arrays per axis.
 		std::array<la::Vector<RealT, ProviderT>, DimT> deviceSpacings {};
 
 		void EnsureGridSpacings(const Grid<DimT, RealT>&) noexcept
@@ -275,7 +278,7 @@ namespace pde
 	inline void EvaluateRhs(auto&& rhs, const auto& u, const WavePde<DimT, RealT, ProviderT>& problem, SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
 	{
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
-		const RealT c2 = problem.waveSpeed * problem.waveSpeed;
+		const auto c2 = problem.waveSpeed * problem.waveSpeed;
 		EvaluateDiffusionRhs<DiffScheme, false>(rhs, u, problem.grid, c2, problem.bc, scratch);
 	}
 

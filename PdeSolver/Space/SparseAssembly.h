@@ -2,6 +2,7 @@
 
 #include "PdeSolver/Core/BoundaryCondition.h"
 #include "PdeSolver/Core/Grid.h"
+#include "PdeSolver/Core/Macros.h"
 #include "PdeSolver/Space/AdvectionSchemes.h"
 #include "PdeSolver/Space/DiffusionSchemes.h"
 
@@ -17,9 +18,13 @@ namespace pde
 	template<std::floating_point RealT, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
 	struct TridiagonalOperator1D
 	{
+		// Tridiagonal matrix holding the lower, main, and upper diagonals.
 		la::TridiagonalMatrix<RealT, ProviderT> matrix {};
-		RealT bottomLeft = RealT { 0 };
-		RealT topRight = RealT { 0 };
+		// Corner entry at (n - 1, 0) for periodic boundary wrap-around.
+		RealT bottomLeft = 0;
+		// Corner entry at (0, n - 1) for periodic boundary wrap-around.
+		RealT topRight = 0;
+		// Whether the operator includes periodic wrap-around corner entries.
 		bool isPeriodic = false;
 	};
 
@@ -34,38 +39,38 @@ namespace pde
 																						 const BoundaryCondition<RealT>& highBc, const std::type_identity_t<RealT> scale = 1,
 																						 const std::type_identity_t<RealT> diagShift = 0) noexcept
 	{
-		const std::size_t n = spacings.size() + 1;
-		LA_ASSUME(n >= 2);
+		const auto n = spacings.size() + 1;
+		PDE_ASSUME(n >= 2);
 
-		std::vector<RealT> lower(n, RealT { 0 });
+		std::vector<RealT> lower(n, 0);
 		std::vector<RealT> diag(n, diagShift);
-		std::vector<RealT> upper(n, RealT { 0 });
-		RealT bottomLeft = RealT { 0 };
-		RealT topRight = RealT { 0 };
-		const bool periodic = (lowBc.type == BoundaryType::Periodic && highBc.type == BoundaryType::Periodic);
+		std::vector<RealT> upper(n, 0);
+		RealT bottomLeft = 0;
+		RealT topRight = 0;
+		const auto periodic = (lowBc.type == BoundaryType::Periodic && highBc.type == BoundaryType::Periodic);
 
 		for (std::size_t i = 0; i < n; ++i)
 		{
-			const RealT hMinus = (i == 0) ? spacings.front() : spacings[i - 1];
-			const RealT hPlus = (i + 1 == n) ? spacings.back() : spacings[i];
-			const RealT hAvg = RealT { 0.5 } * (hMinus + hPlus);
+			const auto hMinus = (i == 0) ? spacings.front() : spacings[i - 1];
+			const auto hPlus = (i + 1 == n) ? spacings.back() : spacings[i];
+			const auto hAvg = RealT { 0.5 } * (hMinus + hPlus);
 
 			// Diffusion: D * ((u_{i+1} - u_i)/hPlus - (u_i - u_{i-1})/hMinus) / hAvg
 			RealT cMinus = diffusion / (hMinus * hAvg);
-			RealT cZero = -diffusion * (RealT { 1 } / hMinus + RealT { 1 } / hPlus) / hAvg;
+			RealT cZero = -diffusion * (1 / hMinus + 1 / hPlus) / hAvg;
 			RealT cPlus = diffusion / (hPlus * hAvg);
 
 			// Advection: -a * du/dx
 			if constexpr (std::is_same_v<AdvSchemeT, Central2>)
 			{
-				const RealT sumH = hMinus + hPlus;
+				const auto sumH = hMinus + hPlus;
 				cMinus += velocity * hPlus / (hMinus * sumH);
 				cZero += -velocity * (hPlus - hMinus) / (hMinus * hPlus);
 				cPlus += -velocity * hMinus / (hPlus * sumH);
 			}
 			else
 			{
-				if (velocity >= RealT { 0 })
+				if (velocity >= 0)
 				{
 					cMinus += velocity / hMinus;
 					cZero += -velocity / hMinus;
@@ -110,7 +115,7 @@ namespace pde
 				else
 				{
 					// Robin: alpha * u_0 + beta * (u_{-1} - u_1) / (2*h) = g
-					const RealT coeffU0 = -RealT { 2 } * hMinus * lowBc.alpha / lowBc.beta;
+					const auto coeffU0 = -2 * hMinus * lowBc.alpha / lowBc.beta;
 					diag[0] += cZero + cMinus * coeffU0;
 					upper[0] = cPlus + cMinus;
 				}
@@ -140,7 +145,7 @@ namespace pde
 				}
 				else
 				{
-					const RealT coeffUN = -RealT { 2 } * hPlus * highBc.alpha / highBc.beta;
+					const auto coeffUN = -2 * hPlus * highBc.alpha / highBc.beta;
 					lower[n - 1] = cMinus + cPlus;
 					diag[n - 1] += cZero + cPlus * coeffUN;
 				}
@@ -178,12 +183,12 @@ namespace pde
 																								 const std::type_identity_t<RealT> scale = 1,
 																								 const std::type_identity_t<RealT> diagShift = 0) noexcept
 	{
-		const std::size_t nx = grid.Count(0);
-		const std::size_t ny = grid.Count(1);
-		const std::size_t total = nx * ny;
+		const auto nx = grid.Count(0);
+		const auto ny = grid.Count(1);
+		const auto total = nx * ny;
 
-		const auto opX = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(0), velocity[0], diffusion, bc.Low(0), bc.High(0), scale, RealT { 0 });
-		const auto opY = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(1), velocity[1], diffusion, bc.Low(1), bc.High(1), scale, RealT { 0 });
+		const auto opX = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(0), velocity[0], diffusion, bc.Low(0), bc.High(0), scale, 0);
+		const auto opY = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(1), velocity[1], diffusion, bc.Low(1), bc.High(1), scale, 0);
 
 		const auto& lx = opX.matrix.GetLowerDiagonal();
 		const auto& dx = opX.matrix.GetDiagonal();
@@ -202,7 +207,7 @@ namespace pde
 		{
 			for (std::size_t i = 0; i < nx; ++i)
 			{
-				const std::size_t row = idx(i, j);
+				const auto row = idx(i, j);
 				triples.push_back(Triple { row, row, diagShift + dx[i] + dy[j] });
 
 				if (i > 0)
@@ -238,14 +243,14 @@ namespace pde
 																								 const std::type_identity_t<RealT> scale = 1,
 																								 const std::type_identity_t<RealT> diagShift = 0) noexcept
 	{
-		const std::size_t nx = grid.Count(0);
-		const std::size_t ny = grid.Count(1);
-		const std::size_t nz = grid.Count(2);
-		const std::size_t total = nx * ny * nz;
+		const auto nx = grid.Count(0);
+		const auto ny = grid.Count(1);
+		const auto nz = grid.Count(2);
+		const auto total = nx * ny * nz;
 
-		const auto opX = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(0), velocity[0], diffusion, bc.Low(0), bc.High(0), scale, RealT { 0 });
-		const auto opY = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(1), velocity[1], diffusion, bc.Low(1), bc.High(1), scale, RealT { 0 });
-		const auto opZ = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(2), velocity[2], diffusion, bc.Low(2), bc.High(2), scale, RealT { 0 });
+		const auto opX = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(0), velocity[0], diffusion, bc.Low(0), bc.High(0), scale, 0);
+		const auto opY = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(1), velocity[1], diffusion, bc.Low(1), bc.High(1), scale, 0);
+		const auto opZ = AssembleTridiagonalAxis<la::host::defaultHostDomain, AdvSchemeT>(grid.Spacings(2), velocity[2], diffusion, bc.Low(2), bc.High(2), scale, 0);
 
 		const auto& lx = opX.matrix.GetLowerDiagonal();
 		const auto& dx = opX.matrix.GetDiagonal();
@@ -269,7 +274,7 @@ namespace pde
 			{
 				for (std::size_t i = 0; i < nx; ++i)
 				{
-					const std::size_t row = idx(i, j, k);
+					const auto row = idx(i, j, k);
 					triples.push_back(Triple { row, row, diagShift + dx[i] + dy[j] + dz[k] });
 
 					if (i > 0)

@@ -71,13 +71,13 @@ namespace pde
 	[[nodiscard]] constexpr std::array<typename ProblemT::RealType, ProblemT::dimensions> ProblemVelocity(const ProblemT& problem) noexcept
 	{
 		using RealT = typename ProblemT::RealType;
-		constexpr std::size_t dim = ProblemT::dimensions;
+		constexpr auto dim = ProblemT::dimensions;
 		if constexpr (requires { problem.velocity; })
 			return problem.velocity;
 		else
 		{
 			std::array<RealT, dim> zeros {};
-			zeros.fill(RealT { 0 });
+			zeros.fill(0);
 			return zeros;
 		}
 	}
@@ -85,13 +85,12 @@ namespace pde
 	template<typename ProblemT>
 	[[nodiscard]] constexpr typename ProblemT::RealType ProblemDiffusion(const ProblemT& problem) noexcept
 	{
-		using RealT = typename ProblemT::RealType;
 		if constexpr (requires { problem.diffusion; })
 			return problem.diffusion;
 		else if constexpr (requires { problem.waveSpeed; })
 			return problem.waveSpeed * problem.waveSpeed;
 		else
-			return RealT { 0 };
+			return 0;
 	}
 
 	template<typename ProblemT>
@@ -109,7 +108,7 @@ namespace pde
 		{
 			if constexpr (DimT == 1)
 			{
-				_op1D = AssembleTridiagonal1D<ProviderT, AdvSchemeT>(grid, velocity[0], diffusion, bc, -alpha, RealT { 1 });
+				_op1D = AssembleTridiagonal1D<ProviderT, AdvSchemeT>(grid, velocity[0], diffusion, bc, -alpha, 1);
 				if (_op1D.isPeriodic)
 					return _cyclicSolver.Factor(_op1D.matrix, _op1D.bottomLeft, _op1D.topRight);
 				else
@@ -129,7 +128,7 @@ namespace pde
 					else
 						_csr = AssembleCsr3D<ProviderT, AdvSchemeT>(grid, velocity, diffusion, bc, -alpha, 1);
 
-					const std::size_t maxIter = std::max<std::size_t>(200, 4 * _csr.Rows());
+					const auto maxIter = std::max<std::size_t>(200, 4 * _csr.Rows());
 					if constexpr (IsSymmetricT)
 					{
 						_cgSolver = la::sparse::CgSolver<RealT, ProviderT>(maxIter, DefaultIterativeTolerance<RealT>());
@@ -181,12 +180,12 @@ namespace pde
 					if (IsContiguousField<DimT>(x) && IsContiguousField<DimT>(b))
 						return solveFlat(AsFlatVectorView<DimT, RealT, ProviderT>(x), AsConstFlatVectorView<DimT, RealT, ProviderT>(b));
 
-					const std::size_t nTotal = FieldElementCount<DimT>(x);
+					const auto nTotal = FieldElementCount<DimT>(x);
 					la::Vector<RealT, ProviderT> vecX(nTotal);
 					la::Vector<RealT, ProviderT> vecB(nTotal);
 					PackFieldToVector<DimT, RealT, ProviderT>(vecX.View(), x);
 					PackFieldToVector<DimT, RealT, ProviderT>(vecB.View(), b);
-					const bool ok = solveFlat(vecX.View(), vecB.View());
+					const auto ok = solveFlat(vecX.View(), vecB.View());
 					if (ok)
 						UnpackVectorToField<DimT, RealT, ProviderT>(x, vecX.View());
 					return ok;

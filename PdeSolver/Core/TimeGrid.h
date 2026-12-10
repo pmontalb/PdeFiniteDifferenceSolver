@@ -22,7 +22,7 @@ namespace pde
 			assert(tEnd > t0);
 
 			std::vector<RealT> times(nSteps + 1);
-			const RealT dt = (tEnd - t0) / static_cast<RealT>(nSteps);
+			const auto dt = (tEnd - t0) / static_cast<RealT>(nSteps);
 			for (std::size_t i = 0; i < nSteps; ++i)
 				times[i] = t0 + static_cast<RealT>(i) * dt;
 			times[nSteps] = tEnd;
@@ -32,7 +32,7 @@ namespace pde
 		[[nodiscard]] static TimeGrid UniformDt(const RealT t0, const RealT dt, const std::size_t nSteps) noexcept
 		{
 			assert(nSteps >= 1);
-			assert(dt > RealT { 0 });
+			assert(dt > 0);
 
 			std::vector<RealT> times(nSteps + 1);
 			for (std::size_t i = 0; i <= nSteps; ++i)

@@ -60,9 +60,13 @@ namespace pde
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct WaveWorkspace
 	{
+		// Scratch buffer for wave acceleration evaluations.
 		FieldStorageT<DimT, RealT, ProviderT> accel {};
+		// Predicted displacement field for Newmark-beta.
 		FieldStorageT<DimT, RealT, ProviderT> uPred {};
+		// Predicted velocity field for Newmark-beta.
 		FieldStorageT<DimT, RealT, ProviderT> vPred {};
+		// Reusable spatial scratch buffers for Laplacian evaluation.
 		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needPredictors) noexcept
@@ -125,10 +129,10 @@ namespace pde
 			static_assert(std::is_same_v<SpaceSchemeT, Central2>, "Implicit NewmarkBeta requires Central2 spatial discretization");
 			ws.EnsureAllocated(problem.grid, true);
 
-			constexpr RealT beta = TimeSchemeT::template Beta<RealT>();
-			constexpr RealT gamma = TimeSchemeT::template Gamma<RealT>();
-			const RealT dt2 = dt * dt;
-			const RealT alpha = beta * dt2;
+			constexpr auto beta = TimeSchemeT::template Beta<RealT>();
+			constexpr auto gamma = TimeSchemeT::template Gamma<RealT>();
+			const auto dt2 = dt * dt;
+			const auto alpha = beta * dt2;
 
 			// a^n = c^2 * laplacian(u^n)
 			EvaluateRhs<SpaceSchemeT>(ws.accel, uCurr, problem, ws.spatialScratch);
@@ -141,12 +145,12 @@ namespace pde
 			AddEqualField<DimT>(ws.uPred, ws.accel, dt2 * (RealT { 0.5 } - beta));
 
 			ws.vPred.CopyFrom(vCurr);
-			AddEqualField<DimT>(ws.vPred, ws.accel, dt * (RealT { 1 } - gamma));
+			AddEqualField<DimT>(ws.vPred, ws.accel, dt * (1 - gamma));
 
 			// Save uPred before adding boundary RHS into rhs = accel buffer
 			ws.accel.CopyFrom(ws.uPred);
 			const auto vel = ProblemVelocity(problem);
-			const RealT diff = ProblemDiffusion(problem);
+			const auto diff = ProblemDiffusion(problem);
 			AddBoundaryRhs<Central2>(ws.accel, problem.grid, vel, diff, problem.bc, alpha);
 
 			// Solve (I - beta * dt^2 * c^2 * L) u^{n+1} = uPred + alpha * b_bc
@@ -173,7 +177,7 @@ namespace pde
 			//   a^{n+1} = (u^{n+1} - uPred) / (beta * dt^2)
 			//   v^{n+1} = vPred + gamma * dt * a^{n+1}
 			vNext.CopyFrom(ws.vPred);
-			const RealT scaleV = gamma * dt / alpha;
+			const auto scaleV = gamma * dt / alpha;
 			AddEqualField<DimT>(vNext, uNext, scaleV);
 			AddEqualField<DimT>(vNext, ws.uPred, -scaleV);
 		}

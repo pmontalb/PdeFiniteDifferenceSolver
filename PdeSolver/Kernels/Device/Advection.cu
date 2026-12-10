@@ -10,108 +10,108 @@ namespace pde::device::kernel
 	namespace
 	{
 		template<typename RealT, AdvectionFluxType FluxTypeT>
-		__device__ __forceinline__ RealT EvalFlux(const RealT u, const RealT vel) noexcept
+		__device__ __forceinline__ RealT EvalFlux(const RealT u, const RealT velocity) noexcept
 		{
 			if constexpr (FluxTypeT == AdvectionFluxType::Linear)
-				return vel * u;
+				return velocity * u;
 			else
-				return RealT { 0.5 } * vel * u * u;
+				return RealT { 0.5 } * velocity * u * u;
 		}
 
 		template<typename RealT, FluxLimiter LimiterT>
-		__device__ __forceinline__ RealT EvalLimiter(const RealT r) noexcept
+		__device__ __forceinline__ RealT EvalLimiter(const RealT slopeRatio) noexcept
 		{
-			if (r <= RealT { 0 })
-				return RealT { 0 };
+			if (slopeRatio <= 0)
+				return 0;
 
 			if constexpr (LimiterT == FluxLimiter::Minmod)
-				return (r < RealT { 1 }) ? r : RealT { 1 };
+				return (slopeRatio < 1) ? slopeRatio : 1;
 			else if constexpr (LimiterT == FluxLimiter::VanLeer)
-				return (RealT { 2 } * r) / (RealT { 1 } + r);
+				return (2 * slopeRatio) / (1 + slopeRatio);
 			else if constexpr (LimiterT == FluxLimiter::Superbee)
 			{
-				const RealT a = (RealT { 2 } * r < RealT { 1 }) ? (RealT { 2 } * r) : RealT { 1 };
-				const RealT b = (r < RealT { 2 }) ? r : RealT { 2 };
-				return (a > b) ? a : b;
+				const auto firstBound = (2 * slopeRatio < 1) ? (2 * slopeRatio) : 1;
+				const auto secondBound = (slopeRatio < 2) ? slopeRatio : 2;
+				return (firstBound > secondBound) ? firstBound : secondBound;
 			}
 			else
 			{
-				const RealT a = RealT { 2 } * r;
-				const RealT b = RealT { 0.5 } * (RealT { 1 } + r);
-				const RealT ab = (a < b) ? a : b;
-				return (ab < RealT { 2 }) ? ab : RealT { 2 };
+				const auto doubleRatio = 2 * slopeRatio;
+				const auto averageRatio = RealT { 0.5 } * (1 + slopeRatio);
+				const auto minCandidate = (doubleRatio < averageRatio) ? doubleRatio : averageRatio;
+				return (minCandidate < 2) ? minCandidate : 2;
 			}
 		}
 
 		template<typename RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT>
 		__device__ __forceinline__ RealT AdvectionStencil1D(const RealT* const __restrict__ line, const RealT* const __restrict__ spacings, const std::size_t i,
-															const std::size_t n, const std::size_t stride, const RealT vel, const BoundaryCondition<RealT> lowBc,
+															const std::size_t n, const std::size_t stride, const RealT velocity, const BoundaryCondition<RealT> lowBc,
 															const BoundaryCondition<RealT> highBc) noexcept
 		{
-			const std::ptrdiff_t idx = static_cast<std::ptrdiff_t>(i);
-			const RealT hLow = spacings[0];
-			const RealT hHigh = spacings[n - 2];
-			const RealT hMinus = (i == 0) ? hLow : spacings[i - 1];
-			const RealT hPlus = (i + 1 == n) ? hHigh : spacings[i];
+			const auto hLow = spacings[0];
+			const auto hHigh = spacings[n - 2];
+			const auto hMinus = (i == 0) ? hLow : spacings[i - 1];
+			const auto hPlus = (i + 1 == n) ? hHigh : spacings[i];
 
 			if constexpr (std::is_same_v<AdvSchemeT, Upwind1>)
 			{
-				const RealT u0 = line[i * stride];
-				const RealT speed = (FluxTypeT == AdvectionFluxType::Linear) ? vel : (vel * u0);
+				const auto u0 = line[i * stride];
+				const auto speed = (FluxTypeT == AdvectionFluxType::Linear) ? velocity : (velocity * u0);
 				if (speed >= 0)
 				{
-					const RealT um1 = ReadStencil1D(line, idx - 1, n, stride, hLow, hHigh, lowBc, highBc);
-					return -(EvalFlux<RealT, FluxTypeT>(u0, vel) - EvalFlux<RealT, FluxTypeT>(um1, vel)) / hMinus;
+					const auto um1 = ReadStencilLeft1D(line, i, 1, n, stride, hLow, lowBc);
+					return -(EvalFlux<RealT, FluxTypeT>(u0, velocity) - EvalFlux<RealT, FluxTypeT>(um1, velocity)) / hMinus;
 				}
-				const RealT up1 = ReadStencil1D(line, idx + 1, n, stride, hLow, hHigh, lowBc, highBc);
-				return -(EvalFlux<RealT, FluxTypeT>(up1, vel) - EvalFlux<RealT, FluxTypeT>(u0, vel)) / hPlus;
+				const auto up1 = ReadStencilRight1D(line, i, 1, n, stride, hHigh, highBc);
+				return -(EvalFlux<RealT, FluxTypeT>(up1, velocity) - EvalFlux<RealT, FluxTypeT>(u0, velocity)) / hPlus;
 			}
 			else if constexpr (std::is_same_v<AdvSchemeT, Central2>)
 			{
-				const RealT f0 = EvalFlux<RealT, FluxTypeT>(line[i * stride], vel);
-				const RealT fM = EvalFlux<RealT, FluxTypeT>(ReadStencil1D(line, idx - 1, n, stride, hLow, hHigh, lowBc, highBc), vel);
-				const RealT fP = EvalFlux<RealT, FluxTypeT>(ReadStencil1D(line, idx + 1, n, stride, hLow, hHigh, lowBc, highBc), vel);
-				const RealT sumH = hMinus + hPlus;
-				return -((hMinus / (hPlus * sumH)) * (fP - f0) + (hPlus / (hMinus * sumH)) * (f0 - fM));
+				const auto fluxCenter = EvalFlux<RealT, FluxTypeT>(line[i * stride], velocity);
+				const auto fluxMinus = EvalFlux<RealT, FluxTypeT>(ReadStencilLeft1D(line, i, 1, n, stride, hLow, lowBc), velocity);
+				const auto fluxPlus = EvalFlux<RealT, FluxTypeT>(ReadStencilRight1D(line, i, 1, n, stride, hHigh, highBc), velocity);
+				const auto totalSpacing = hMinus + hPlus;
+				return -((hMinus / (hPlus * totalSpacing)) * (fluxPlus - fluxCenter) + (hPlus / (hMinus * totalSpacing)) * (fluxCenter - fluxMinus));
 			}
 			else
 			{
-				constexpr RealT eps = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-12f) : static_cast<RealT>(1e-30);
-				const RealT hAvg = RealT { 0.5 } * (hMinus + hPlus);
-				const RealT um2 = ReadStencil1D(line, idx - 2, n, stride, hLow, hHigh, lowBc, highBc);
-				const RealT um1 = ReadStencil1D(line, idx - 1, n, stride, hLow, hHigh, lowBc, highBc);
-				const RealT u0 = line[i * stride];
-				const RealT up1 = ReadStencil1D(line, idx + 1, n, stride, hLow, hHigh, lowBc, highBc);
-				const RealT up2 = ReadStencil1D(line, idx + 2, n, stride, hLow, hHigh, lowBc, highBc);
+				constexpr auto epsilon = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-12f) : static_cast<RealT>(1e-30);
+				const auto averageSpacing = RealT { 0.5 } * (hMinus + hPlus);
+				const auto um2 = ReadStencilLeft1D(line, i, 2, n, stride, hLow, lowBc);
+				const auto um1 = ReadStencilLeft1D(line, i, 1, n, stride, hLow, lowBc);
+				const auto u0 = line[i * stride];
+				const auto up1 = ReadStencilRight1D(line, i, 1, n, stride, hHigh, highBc);
+				const auto up2 = ReadStencilRight1D(line, i, 2, n, stride, hHigh, highBc);
 
-				const auto ifaceFlux = [&](const RealT a, const RealT b, const RealT c, const RealT d) -> RealT
+				// Numerical flux at the cell interface between uLeftInner and uRightInner.
+				const auto interfaceFlux = [&](const RealT uLeftOuter, const RealT uLeftInner, const RealT uRightInner, const RealT uRightOuter) -> RealT
 				{
-					const RealT dm = b - a;
-					const RealT d0 = c - b;
-					const RealT dp = d - c;
-					const RealT absD0 = (d0 >= 0) ? d0 : -d0;
-					const RealT rL = (absD0 > eps) ? (dm / d0) : 0;
-					const RealT rR = (absD0 > eps) ? (dp / d0) : 0;
-					const RealT uL = b + RealT { 0.5 } * EvalLimiter<RealT, AdvSchemeT::limiter>(rL) * d0;
-					const RealT uR = c - RealT { 0.5 } * EvalLimiter<RealT, AdvSchemeT::limiter>(rR) * d0;
+					const auto duMinus = uLeftInner - uLeftOuter;
+					const auto du0 = uRightInner - uLeftInner;
+					const auto duPlus = uRightOuter - uRightInner;
+					const auto absDu0 = (du0 >= 0) ? du0 : -du0;
+					const auto leftSlopeRatio = (absDu0 > epsilon) ? (duMinus / du0) : 0;
+					const auto rightSlopeRatio = (absDu0 > epsilon) ? (duPlus / du0) : 0;
+					const auto uLeft = uLeftInner + RealT { 0.5 } * EvalLimiter<RealT, AdvSchemeT::limiter>(leftSlopeRatio) * du0;
+					const auto uRight = uRightInner - RealT { 0.5 } * EvalLimiter<RealT, AdvSchemeT::limiter>(rightSlopeRatio) * du0;
 
 					if constexpr (FluxTypeT == AdvectionFluxType::Linear)
-						return (vel >= 0) ? (vel * uL) : (vel * uR);
+						return (velocity >= 0) ? (velocity * uLeft) : (velocity * uRight);
 					else
 					{
-						const RealT absV = (vel >= 0) ? vel : -vel;
-						const RealT absL = (uL >= 0) ? uL : -uL;
-						const RealT absR = (uR >= 0) ? uR : -uR;
-						const RealT alpha = absV * ((absL > absR) ? absL : absR);
-						const RealT fL = EvalFlux<RealT, FluxTypeT>(uL, vel);
-						const RealT fR = EvalFlux<RealT, FluxTypeT>(uR, vel);
-						return RealT { 0.5 } * (fL + fR - alpha * (uR - uL));
+						const auto absVelocity = (velocity >= 0) ? velocity : -velocity;
+						const auto absLeft = (uLeft >= 0) ? uLeft : -uLeft;
+						const auto absRight = (uRight >= 0) ? uRight : -uRight;
+						const auto maxWaveSpeed = absVelocity * ((absLeft > absRight) ? absLeft : absRight);
+						const auto fluxLeft = EvalFlux<RealT, FluxTypeT>(uLeft, velocity);
+						const auto fluxRight = EvalFlux<RealT, FluxTypeT>(uRight, velocity);
+						return RealT { 0.5 } * (fluxLeft + fluxRight - maxWaveSpeed * (uRight - uLeft));
 					}
 				};
 
-				const RealT fLeft = ifaceFlux(um2, um1, u0, up1);
-				const RealT fRight = ifaceFlux(um1, u0, up1, up2);
-				return -(fRight - fLeft) / hAvg;
+				const auto fluxLeft = interfaceFlux(um2, um1, u0, up1);
+				const auto fluxRight = interfaceFlux(um1, u0, up1, up2);
+				return -(fluxRight - fluxLeft) / averageSpacing;
 			}
 		}
 
@@ -119,11 +119,11 @@ namespace pde::device::kernel
 		__global__ void Advection1DKernel(RealT* const __restrict__ rhs, const RealT* const __restrict__ u, const RealT* const __restrict__ hx, const std::size_t n,
 										  const RealT vx, const BoundaryCondition<RealT> lowX, const BoundaryCondition<RealT> highX)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
 			if (i >= n)
 				return;
 
-			const RealT val = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u, hx, i, n, 1, vx, lowX, highX);
+			const auto val = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u, hx, i, n, 1, vx, lowX, highX);
 			if constexpr (AccumulateT)
 				rhs[i] += val;
 			else
@@ -136,14 +136,14 @@ namespace pde::device::kernel
 										  const RealT vx, const RealT vy, const BoundaryCondition<RealT> lowX, const BoundaryCondition<RealT> highX, const BoundaryCondition<RealT> lowY,
 										  const BoundaryCondition<RealT> highY)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
 			if (i >= nx || j >= ny)
 				return;
 
-			const RealT dx = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + j * ldU, hx, i, nx, 1, vx, lowX, highX);
-			const RealT dy = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + i, hy, j, ny, ldU, vy, lowY, highY);
-			const RealT val = dx + dy;
+			const auto dx = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + j * ldU, hx, i, nx, 1, vx, lowX, highX);
+			const auto dy = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + i, hy, j, ny, ldU, vy, lowY, highY);
+			const auto val = dx + dy;
 			if constexpr (AccumulateT)
 				rhs[i + j * ldRhs] += val;
 			else
@@ -157,16 +157,16 @@ namespace pde::device::kernel
 										  const RealT vy, const RealT vz, const BoundaryCondition<RealT> lowX, const BoundaryCondition<RealT> highX, const BoundaryCondition<RealT> lowY,
 										  const BoundaryCondition<RealT> highY, const BoundaryCondition<RealT> lowZ, const BoundaryCondition<RealT> highZ)
 		{
-			const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-			const std::size_t j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
-			const std::size_t k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
+			const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+			const auto j = static_cast<std::size_t>(blockIdx.y) * blockDim.y + threadIdx.y;
+			const auto k = static_cast<std::size_t>(blockIdx.z) * blockDim.z + threadIdx.z;
 			if (i >= nx || j >= ny || k >= nz)
 				return;
 
-			const RealT dx = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + j * sColU + k * sSliceU, hx, i, nx, 1, vx, lowX, highX);
-			const RealT dy = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + i + k * sSliceU, hy, j, ny, sColU, vy, lowY, highY);
-			const RealT dz = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + i + j * sColU, hz, k, nz, sSliceU, vz, lowZ, highZ);
-			const RealT val = dx + dy + dz;
+			const auto dx = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + j * sColU + k * sSliceU, hx, i, nx, 1, vx, lowX, highX);
+			const auto dy = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + i + k * sSliceU, hy, j, ny, sColU, vy, lowY, highY);
+			const auto dz = AdvectionStencil1D<RealT, AdvSchemeT, FluxTypeT>(u + i + j * sColU, hz, k, nz, sSliceU, vz, lowZ, highZ);
+			const auto val = dx + dy + dz;
 			if constexpr (AccumulateT)
 				rhs[i + j * sColRhs + k * sSliceRhs] += val;
 			else
@@ -182,9 +182,9 @@ namespace pde::device::kernel
 		{
 			static_assert(std::floating_point<RealT>);
 			static_assert(!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>);
-			const std::size_t n = grid.Count(0);
-			constexpr unsigned int block = 256;
-			const unsigned int gridDim = static_cast<unsigned int>((n + block - 1) / block);
+			const auto n = grid.Count(0);
+			constexpr auto block = 256;
+			const auto gridDim = static_cast<unsigned int>((n + block - 1) / block);
 			Advection1DKernel<RealT, AdvSchemeT, FluxTypeT, AccumulateT><<<gridDim, block>>>(rhs, u, dSpacingsX, n, velocity, bc.Low(0), bc.High(0));
 		}
 
@@ -195,8 +195,8 @@ namespace pde::device::kernel
 		{
 			static_assert(std::floating_point<RealT>);
 			static_assert(!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>);
-			const std::size_t nx = grid.Count(0);
-			const std::size_t ny = grid.Count(1);
+			const auto nx = grid.Count(0);
+			const auto ny = grid.Count(1);
 			const dim3 block(16, 16);
 			const dim3 gridDim(static_cast<unsigned int>((nx + block.x - 1) / block.x), static_cast<unsigned int>((ny + block.y - 1) / block.y));
 			Advection2DKernel<RealT, AdvSchemeT, FluxTypeT, AccumulateT><<<gridDim, block>>>(rhs, ldRhs, u, ldU, dSpacingsX, dSpacingsY, nx, ny, velocity[0], velocity[1],
@@ -211,9 +211,9 @@ namespace pde::device::kernel
 		{
 			static_assert(std::floating_point<RealT>);
 			static_assert(!isWenoScheme<AdvSchemeT> && !isEnoScheme<AdvSchemeT>);
-			const std::size_t nx = grid.Count(0);
-			const std::size_t ny = grid.Count(1);
-			const std::size_t nz = grid.Count(2);
+			const auto nx = grid.Count(0);
+			const auto ny = grid.Count(1);
+			const auto nz = grid.Count(2);
 			const dim3 block(8, 8, 4);
 			const dim3 gridDim(static_cast<unsigned int>((nx + block.x - 1) / block.x), static_cast<unsigned int>((ny + block.y - 1) / block.y),
 							   static_cast<unsigned int>((nz + block.z - 1) / block.z));

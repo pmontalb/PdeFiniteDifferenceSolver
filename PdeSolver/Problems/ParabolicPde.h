@@ -20,8 +20,13 @@ namespace pde
 		static constexpr la::MemoryDomain provider = ProviderT;
 		static constexpr std::size_t timeOrder = 1;
 
+		// Spatial grid on which the parabolic equation is discretized.
 		Grid<DimT, RealT> grid {};
-		RealT diffusion = RealT { 1 };
+
+		// Isotropic scalar diffusion coefficient.
+		RealT diffusion = 1;
+
+		// Boundary conditions on all domain faces.
 		BoundarySet<DimT, RealT> bc = BoundarySet<DimT, RealT>::All(BoundaryCondition<RealT>::Dirichlet());
 	};
 

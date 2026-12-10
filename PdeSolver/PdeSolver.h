@@ -5,6 +5,7 @@
 #include "Core/Diagnostics.h"
 #include "Core/FieldTypes.h"
 #include "Core/Grid.h"
+#include "Core/Macros.h"
 #include "Core/TimeGrid.h"
 #include "Kernels/Host/Advection.h"
 #include "Kernels/Host/Boundary.h"

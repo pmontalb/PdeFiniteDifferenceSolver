@@ -77,14 +77,23 @@ namespace pde
 	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
 	struct ExplicitRkWorkspace
 	{
+		// Intermediate stage field buffer.
 		FieldStorageT<DimT, RealT, ProviderT> stage {};
+		// First Runge-Kutta stage slope buffer.
 		FieldStorageT<DimT, RealT, ProviderT> k1 {};
+		// Second Runge-Kutta stage slope buffer.
 		FieldStorageT<DimT, RealT, ProviderT> k2 {};
+		// Third Runge-Kutta stage slope buffer.
 		FieldStorageT<DimT, RealT, ProviderT> k3 {};
+		// Fourth Runge-Kutta stage slope buffer.
 		FieldStorageT<DimT, RealT, ProviderT> k4 {};
+		// Fifth Runge-Kutta stage slope buffer.
 		FieldStorageT<DimT, RealT, ProviderT> k5 {};
+		// Sixth Runge-Kutta stage slope buffer.
 		FieldStorageT<DimT, RealT, ProviderT> k6 {};
+		// Embedded error estimate buffer for adaptive RK45.
 		FieldStorageT<DimT, RealT, ProviderT> errBuf {};
+		// Reusable spatial scratch buffers for operator application.
 		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const std::size_t numBuffers) noexcept
@@ -119,7 +128,7 @@ namespace pde
 	inline void StepExplicitRk(auto&& uNext, const auto& uCurr, const typename ProblemT::RealType dt, const ProblemT& problem,
 							   ExplicitRkWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::provider>& ws) noexcept
 	{
-		constexpr std::size_t dim = ProblemT::dimensions;
+		constexpr auto dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
 
 		if constexpr (std::is_same_v<TimeSchemeT, ExplicitEuler>)
@@ -204,14 +213,14 @@ namespace pde
 
 			ws.stage.CopyFrom(uCurr);
 			AddEqualField<dim>(ws.stage, ws.k1, -dt);
-			AddEqualField<dim>(ws.stage, ws.k2, RealT { 2 } * dt);
+			AddEqualField<dim>(ws.stage, ws.k2, 2 * dt);
 			EvaluateRhs<SpaceSchemeT>(ws.k3.View(), ws.stage, problem, ws.spatialScratch);
 
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
-			AddEqualField<dim>(uNext, ws.k1, dt / RealT { 6 });
+			AddEqualField<dim>(uNext, ws.k1, dt / 6);
 			AddEqualField<dim>(uNext, ws.k2, (RealT { 4 } / RealT { 6 }) * dt);
-			AddEqualField<dim>(uNext, ws.k3, dt / RealT { 6 });
+			AddEqualField<dim>(uNext, ws.k3, dt / 6);
 		}
 		else if constexpr (std::is_same_v<TimeSchemeT, Rk4>)
 		{
@@ -233,8 +242,8 @@ namespace pde
 
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
-			const RealT sixthDt = dt / RealT { 6 };
-			const RealT thirdDt = dt / RealT { 3 };
+			const auto sixthDt = dt / 6;
+			const auto thirdDt = dt / 3;
 			AddEqualField<dim>(uNext, ws.k1, sixthDt);
 			AddEqualField<dim>(uNext, ws.k2, thirdDt);
 			AddEqualField<dim>(uNext, ws.k3, thirdDt);
@@ -244,7 +253,7 @@ namespace pde
 		{
 			ws.EnsureAllocated(problem.grid, 5);
 
-			const RealT thirdDt = dt / static_cast<RealT>(3);
+			const auto thirdDt = dt / static_cast<RealT>(3);
 
 			EvaluateRhs<SpaceSchemeT>(ws.k1.View(), uCurr, problem, ws.spatialScratch);
 
@@ -265,8 +274,8 @@ namespace pde
 
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
-			const RealT eighthDt = RealT { 0.125 } * dt;
-			const RealT threeEighthDt = RealT { 0.375 } * dt;
+			const auto eighthDt = RealT { 0.125 } * dt;
+			const auto threeEighthDt = RealT { 0.375 } * dt;
 			AddEqualField<dim>(uNext, ws.k1, eighthDt);
 			AddEqualField<dim>(uNext, ws.k2, threeEighthDt);
 			AddEqualField<dim>(uNext, ws.k3, threeEighthDt);
@@ -280,15 +289,15 @@ namespace pde
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
 
-			constexpr RealT atol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-7);
-			constexpr RealT rtol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-7);
-			constexpr RealT safety = RealT { 0.9 };
-			const RealT minH = dt * static_cast<RealT>(1e-6);
-			const RealT sqrtCount = std::sqrt(static_cast<RealT>(FieldElementCount<dim>(uNext)));
+			constexpr auto atol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-7);
+			constexpr auto rtol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-7);
+			constexpr auto safety = RealT { 0.9 };
+			const auto minH = dt * static_cast<RealT>(1e-6);
+			const auto sqrtCount = std::sqrt(static_cast<RealT>(FieldElementCount<dim>(uNext)));
 
 			RealT remaining = dt;
 			RealT h = dt;
-			for (int iter = 0; iter < 4096 && remaining > RealT { 0 }; ++iter)
+			for (int iter = 0; iter < 4096 && remaining > 0; ++iter)
 			{
 				if (h > remaining)
 					h = remaining;
@@ -331,16 +340,16 @@ namespace pde
 				EvaluateRhs<SpaceSchemeT>(ws.k6.View(), ws.stage, problem, ws.spatialScratch);
 
 				// Embedded error estimate: err = h * (e1*k1 + e3*k3 + e4*k4 + e5*k5 + e6*k6)
-				ws.errBuf.Fill(RealT { 0 });
+				ws.errBuf.Fill(0);
 				AddEqualField<dim>(ws.errBuf, ws.k1, (static_cast<RealT>(1) / static_cast<RealT>(360)) * h);
 				AddEqualField<dim>(ws.errBuf, ws.k3, (static_cast<RealT>(-128) / static_cast<RealT>(4275)) * h);
 				AddEqualField<dim>(ws.errBuf, ws.k4, (static_cast<RealT>(-2197) / static_cast<RealT>(75240)) * h);
 				AddEqualField<dim>(ws.errBuf, ws.k5, (static_cast<RealT>(1) / static_cast<RealT>(50)) * h);
 				AddEqualField<dim>(ws.errBuf, ws.k6, (static_cast<RealT>(2) / static_cast<RealT>(55)) * h);
 
-				const RealT errNorm = ws.errBuf.EuclideanNorm() / sqrtCount;
-				const RealT uNorm = uNext.EuclideanNorm() / sqrtCount;
-				const RealT tol = atol + rtol * uNorm;
+				const auto errNorm = ws.errBuf.EuclideanNorm() / sqrtCount;
+				const auto uNorm = uNext.EuclideanNorm() / sqrtCount;
+				const auto tol = atol + rtol * uNorm;
 
 				if (errNorm <= tol || h <= minH)
 				{
@@ -353,8 +362,8 @@ namespace pde
 					remaining -= h;
 				}
 
-				const RealT ratio = (errNorm > RealT { 0 }) ? std::pow(tol / errNorm, RealT { 0.2 }) : RealT { 4 };
-				const RealT factor = std::clamp(safety * ratio, RealT { 0.2 }, RealT { 4 });
+				const auto ratio = (errNorm > 0) ? std::pow(tol / errNorm, RealT { 0.2 }) : 4;
+				const auto factor = std::clamp<RealT>(safety * ratio, RealT { 0.2 }, 4);
 				h = std::max(minH, h * factor);
 			}
 		}
