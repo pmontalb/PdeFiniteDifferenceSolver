@@ -143,21 +143,21 @@ namespace pde::host::kernel
 				return static_cast<RealT>(1e-30);
 		}();
 
-		// Numerical flux at cell interface iface (0..n) between uPadded[iface + 1] and uPadded[iface + 2].
-		const auto interfaceFlux = [&](const std::size_t iface) PDE_NOEXCEPT_ALWAYS_INLINE -> RealT
+		// Numerical flux at cell interface i (0..n) between uPadded[i + 1] and uPadded[i + 2].
+		const auto interfaceFlux = [&](const std::size_t i) PDE_NOEXCEPT_ALWAYS_INLINE -> RealT
 		{
-			const auto duMinus = uPadded[iface + 1] - uPadded[iface];
-			const auto du0 = uPadded[iface + 2] - uPadded[iface + 1];
-			const auto duPlus = uPadded[iface + 3] - uPadded[iface + 2];
+			const auto duMinus = uPadded[i + 1] - uPadded[i];
+			const auto du0 = uPadded[i + 2] - uPadded[i + 1];
+			const auto duPlus = uPadded[i + 3] - uPadded[i + 2];
 
 			const auto leftSlopeRatio = std::abs(du0) > epsilon ? duMinus / du0 : 0;
 			const auto rightSlopeRatio = std::abs(du0) > epsilon ? duPlus / du0 : 0;
 
 			// Slope-limited MUSCL-TVD (Monotonic Upstream-centered Scheme for Conservation Laws, Total Variation Diminishing) interface states.
-			// evaluate u_{iface + 1/2}
-			const auto uLeft = uPadded[iface + 1] + RealT { 0.5 } * EvalLimiter<RealT, LimiterT>(leftSlopeRatio) * du0;
-			// evaluate u_{iface + 1 + 1/2}
-			const auto uRight = uPadded[iface + 2] - RealT { 0.5 } * EvalLimiter<RealT, LimiterT>(rightSlopeRatio) * du0;
+			// evaluate u_{i + 1/2}
+			const auto uLeft = uPadded[i + 1] + RealT { 0.5 } * EvalLimiter<RealT, LimiterT>(leftSlopeRatio) * du0;
+			// evaluate u_{i + 1 + 1/2}
+			const auto uRight = uPadded[i + 2] - RealT { 0.5 } * EvalLimiter<RealT, LimiterT>(rightSlopeRatio) * du0;
 
 			if constexpr (FluxTypeT == AdvectionFluxType::Linear)
 			{

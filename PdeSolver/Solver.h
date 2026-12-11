@@ -17,20 +17,20 @@
 
 namespace pde
 {
-	template<typename TimeSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<typename TimeSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct WorkspaceFor
 	{
 		using Type = std::conditional_t<
-			isExplicitRkScheme<TimeSchemeT>, ExplicitRkWorkspace<DimT, RealT, ProviderT>,
+			isExplicitRkScheme<TimeSchemeT>, ExplicitRkWorkspace<DimT, RealT, DomainT>,
 			std::conditional_t<
-				isMultistepExplicitScheme<TimeSchemeT>, MultistepWorkspace<DimT, RealT, ProviderT>,
+				isMultistepExplicitScheme<TimeSchemeT>, MultistepWorkspace<DimT, RealT, DomainT>,
 				std::conditional_t<
-					isSpaceTimeScheme<TimeSchemeT>, SpaceTimeWorkspace<DimT, RealT, ProviderT>,
+					isSpaceTimeScheme<TimeSchemeT>, SpaceTimeWorkspace<DimT, RealT, DomainT>,
 					std::conditional_t<
-						isWaveTimeScheme<TimeSchemeT>, WaveWorkspace<DimT, RealT, ProviderT>,
-						std::conditional_t<isImplicitTimeScheme<TimeSchemeT>, ImplicitWorkspace<DimT, RealT, ProviderT>,
-										   std::conditional_t<isAdiTimeScheme<TimeSchemeT>, AdiWorkspace<DimT, RealT, ProviderT>,
-															  ImexWorkspace<DimT, RealT, ProviderT>>>>>>>;
+						isWaveTimeScheme<TimeSchemeT>, WaveWorkspace<DimT, RealT, DomainT>,
+						std::conditional_t<isImplicitTimeScheme<TimeSchemeT>, ImplicitWorkspace<DimT, RealT, DomainT>,
+										   std::conditional_t<isAdiTimeScheme<TimeSchemeT>, AdiWorkspace<DimT, RealT, DomainT>,
+															  ImexWorkspace<DimT, RealT, DomainT>>>>>>>;
 	};
 
 	// Non-owning PDE solver facade: never owns the solution field(s); operates directly on caller-provided
@@ -44,12 +44,12 @@ namespace pde
 		using TimeSchemeType = TimeSchemeT;
 		using RealType = typename ProblemType::RealType;
 		static constexpr std::size_t dimensions = ProblemType::dimensions;
-		static constexpr la::MemoryDomain provider = ProblemType::provider;
+		static constexpr la::MemoryDomain domain = ProblemType::domain;
 		static constexpr std::size_t timeOrder = ProblemType::timeOrder;
 
-		using MutableView = MutableFieldViewT<dimensions, RealType, provider>;
-		using ConstView = ConstFieldViewT<dimensions, RealType, provider>;
-		using WorkspaceType = typename WorkspaceFor<TimeSchemeT, dimensions, RealType, provider>::Type;
+		using MutableView = MutableFieldViewT<dimensions, RealType, domain>;
+		using ConstView = ConstFieldViewT<dimensions, RealType, domain>;
+		using WorkspaceType = typename WorkspaceFor<TimeSchemeT, dimensions, RealType, domain>::Type;
 
 		explicit Solver(ProblemType problem) noexcept : _problem(std::move(problem)) {}
 
@@ -64,8 +64,8 @@ namespace pde
 		// ---- 1st-order-in-time PDEs (Parabolic, Advection, AdvectionDiffusion) ----
 
 		template<typename OutFieldT, typename InFieldT>
-			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<OutFieldT, dimensions, RealType, provider>
-					  && IsFieldFor<InFieldT, dimensions, RealType, provider>)
+			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<OutFieldT, dimensions, RealType, domain>
+					  && IsFieldFor<InFieldT, dimensions, RealType, domain>)
 		void Step(OutFieldT& uNext, const InFieldT& uCurr, const RealType dt) noexcept
 		{
 			if constexpr (isExplicitRkScheme<TimeSchemeT>)
@@ -85,14 +85,14 @@ namespace pde
 		}
 
 		template<typename FieldT>
-			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<FieldT, dimensions, RealType, provider>)
+			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<FieldT, dimensions, RealType, domain>)
 		void Step(FieldT& u, const RealType dt) noexcept
 		{
 			Step(u, u, dt);
 		}
 
 		template<typename FieldT>
-			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<FieldT, dimensions, RealType, provider>)
+			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<FieldT, dimensions, RealType, domain>)
 		void Advance(FieldT& u, const TimeGrid<RealType>& timeGrid) noexcept
 		{
 			const auto nSteps = timeGrid.NumSteps();
@@ -101,25 +101,25 @@ namespace pde
 		}
 
 		template<typename FieldT, typename ObserverT>
-			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<FieldT, dimensions, RealType, provider>
+			requires (IsFirstOrderInTime<ProblemT> && IsMutableFieldFor<FieldT, dimensions, RealType, domain>
 					  && std::invocable<ObserverT, std::size_t, RealType, ConstView>)
 		void Advance(FieldT& u, const TimeGrid<RealType>& timeGrid, ObserverT&& observer) noexcept
 		{
-			observer(std::size_t { 0 }, timeGrid.TimeAt(0), AsConstView<dimensions, RealType, provider>(u));
+			observer(std::size_t { 0 }, timeGrid.TimeAt(0), AsConstView<dimensions, RealType, domain>(u));
 			const auto nSteps = timeGrid.NumSteps();
 			for (std::size_t stepIdx = 0; stepIdx < nSteps; ++stepIdx)
 			{
 				Step(u, timeGrid.StepSize(stepIdx));
-				observer(stepIdx + 1, timeGrid.TimeAt(stepIdx + 1), AsConstView<dimensions, RealType, provider>(u));
+				observer(stepIdx + 1, timeGrid.TimeAt(stepIdx + 1), AsConstView<dimensions, RealType, domain>(u));
 			}
 		}
 
 		// ---- 2nd-order-in-time PDEs (WavePde: u_tt = c^2 * laplacian(u)) ----
 
 		template<typename OutU, typename OutV, typename InU, typename InV>
-			requires (IsSecondOrderInTime<ProblemT> && IsMutableFieldFor<OutU, dimensions, RealType, provider>
-					  && IsMutableFieldFor<OutV, dimensions, RealType, provider> && IsFieldFor<InU, dimensions, RealType, provider>
-					  && IsFieldFor<InV, dimensions, RealType, provider>)
+			requires (IsSecondOrderInTime<ProblemT> && IsMutableFieldFor<OutU, dimensions, RealType, domain>
+					  && IsMutableFieldFor<OutV, dimensions, RealType, domain> && IsFieldFor<InU, dimensions, RealType, domain>
+					  && IsFieldFor<InV, dimensions, RealType, domain>)
 		void Step(OutU& uNext, OutV& vNext, const InU& uCurr, const InV& vCurr, const RealType dt) noexcept
 		{
 			static_assert(isWaveTimeScheme<TimeSchemeT>, "WavePde requires a wave time integrator (ExplicitEulerWave, VelocityVerlet, or NewmarkBeta)");
@@ -127,16 +127,16 @@ namespace pde
 		}
 
 		template<typename FieldU, typename FieldV>
-			requires (IsSecondOrderInTime<ProblemT> && IsMutableFieldFor<FieldU, dimensions, RealType, provider>
-					  && IsMutableFieldFor<FieldV, dimensions, RealType, provider>)
+			requires (IsSecondOrderInTime<ProblemT> && IsMutableFieldFor<FieldU, dimensions, RealType, domain>
+					  && IsMutableFieldFor<FieldV, dimensions, RealType, domain>)
 		void Step(FieldU& u, FieldV& v, const RealType dt) noexcept
 		{
 			Step(u, v, u, v, dt);
 		}
 
 		template<typename FieldU, typename FieldV>
-			requires (IsSecondOrderInTime<ProblemT> && IsMutableFieldFor<FieldU, dimensions, RealType, provider>
-					  && IsMutableFieldFor<FieldV, dimensions, RealType, provider>)
+			requires (IsSecondOrderInTime<ProblemT> && IsMutableFieldFor<FieldU, dimensions, RealType, domain>
+					  && IsMutableFieldFor<FieldV, dimensions, RealType, domain>)
 		void Advance(FieldU& u, FieldV& v, const TimeGrid<RealType>& timeGrid) noexcept
 		{
 			const auto nSteps = timeGrid.NumSteps();
@@ -145,16 +145,16 @@ namespace pde
 		}
 
 		template<typename FieldU, typename FieldV, typename ObserverT>
-			requires (IsSecondOrderInTime<ProblemT> && IsMutableFieldFor<FieldU, dimensions, RealType, provider>
-					  && IsMutableFieldFor<FieldV, dimensions, RealType, provider> && std::invocable<ObserverT, std::size_t, RealType, ConstView, ConstView>)
+			requires (IsSecondOrderInTime<ProblemT> && IsMutableFieldFor<FieldU, dimensions, RealType, domain>
+					  && IsMutableFieldFor<FieldV, dimensions, RealType, domain> && std::invocable<ObserverT, std::size_t, RealType, ConstView, ConstView>)
 		void Advance(FieldU& u, FieldV& v, const TimeGrid<RealType>& timeGrid, ObserverT&& observer) noexcept
 		{
-			observer(std::size_t { 0 }, timeGrid.TimeAt(0), AsConstView<dimensions, RealType, provider>(u), AsConstView<dimensions, RealType, provider>(v));
+			observer(std::size_t { 0 }, timeGrid.TimeAt(0), AsConstView<dimensions, RealType, domain>(u), AsConstView<dimensions, RealType, domain>(v));
 			const auto nSteps = timeGrid.NumSteps();
 			for (std::size_t stepIdx = 0; stepIdx < nSteps; ++stepIdx)
 			{
 				Step(u, v, timeGrid.StepSize(stepIdx));
-				observer(stepIdx + 1, timeGrid.TimeAt(stepIdx + 1), AsConstView<dimensions, RealType, provider>(u), AsConstView<dimensions, RealType, provider>(v));
+				observer(stepIdx + 1, timeGrid.TimeAt(stepIdx + 1), AsConstView<dimensions, RealType, domain>(u), AsConstView<dimensions, RealType, domain>(v));
 			}
 		}
 

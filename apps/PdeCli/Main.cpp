@@ -1,4 +1,4 @@
-#include <PdeSolver/PdeSolver.h>
+#include <PdeSolver/All.h>
 
 #include <chrono>
 #include <cmath>

@@ -140,14 +140,14 @@ namespace pde
 	template<la::IsVector CompVecT, la::IsVector RefVecT, std::floating_point RealT>
 	[[nodiscard]] RealT L2Error(const CompVecT& computed, const RefVecT& reference, const Grid1D<RealT>& grid) noexcept
 	{
-		constexpr auto provider = std::remove_cvref_t<CompVecT>::DomainValue;
+		constexpr auto domain = std::remove_cvref_t<CompVecT>::DomainValue;
 		static_assert(std::is_same_v<RealT, typename std::remove_cvref_t<CompVecT>::ScalarType>);
 		static_assert(std::is_same_v<RealT, typename std::remove_cvref_t<RefVecT>::ScalarType>);
-		static_assert(provider == std::remove_cvref_t<RefVecT>::DomainValue);
+		static_assert(domain == std::remove_cvref_t<RefVecT>::DomainValue);
 		assert(computed.Size() == reference.Size());
 		assert(computed.Size() == grid.Count(0));
 
-		if constexpr (la::OnHost<provider>())
+		if constexpr (la::OnHost<domain>())
 		{
 			const auto& spacings = grid.Spacings(0);
 			const auto n = computed.Size();
@@ -172,14 +172,14 @@ namespace pde
 	template<la::IsVector CompVecT, la::IsVector RefVecT, std::floating_point RealT>
 	[[nodiscard]] RealT L1Error(const CompVecT& computed, const RefVecT& reference, const Grid1D<RealT>& grid) noexcept
 	{
-		constexpr auto provider = std::remove_cvref_t<CompVecT>::DomainValue;
+		constexpr auto domain = std::remove_cvref_t<CompVecT>::DomainValue;
 		static_assert(std::is_same_v<RealT, typename std::remove_cvref_t<CompVecT>::ScalarType>);
 		static_assert(std::is_same_v<RealT, typename std::remove_cvref_t<RefVecT>::ScalarType>);
-		static_assert(provider == std::remove_cvref_t<RefVecT>::DomainValue);
+		static_assert(domain == std::remove_cvref_t<RefVecT>::DomainValue);
 		assert(computed.Size() == reference.Size());
 		assert(computed.Size() == grid.Count(0));
 
-		if constexpr (la::OnHost<provider>())
+		if constexpr (la::OnHost<domain>())
 		{
 			const auto& spacings = grid.Spacings(0);
 			const auto n = computed.Size();

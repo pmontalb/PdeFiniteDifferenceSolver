@@ -1,4 +1,4 @@
-#include <PdeSolver/PdeSolver.h>
+#include <PdeSolver/All.h>
 
 #include <gtest/gtest.h>
 
@@ -113,12 +113,12 @@ namespace
 	TYPED_TEST(CoreTypedTests, FieldFactoriesAndDiagnostics)
 	{
 		using Real = TypeParam;
-		constexpr auto provider = la::host::defaultHostDomain;
+		constexpr auto domain = la::host::defaultHostDomain;
 		constexpr Real tol = TestTol<Real>();
 
 		const auto g1 = pde::Grid1D<Real>::Uniform({ .min = Real { 0 }, .max = Real { 1 }, .count = 11 });
-		const auto u1 = pde::MakeField<provider>(g1, [](const Real x) { return x * x; });
-		const auto z1 = pde::MakeZeroField<provider>(g1);
+		const auto u1 = pde::MakeField<domain>(g1, [](const Real x) { return x * x; });
+		const auto z1 = pde::MakeZeroField<domain>(g1);
 		EXPECT_EQ(u1.Size(), 11U);
 		EXPECT_NEAR(u1[5], static_cast<Real>(0.25), tol);
 		EXPECT_NEAR(pde::LInfError(u1.View(), z1.View()), Real { 1 }, tol);
@@ -126,12 +126,12 @@ namespace
 		EXPECT_GT(pde::L1Error(u1.View(), z1.View(), g1), Real { 0 });
 
 		const auto g2 = pde::Grid2D<Real>::Uniform({ .min = Real { 0 }, .max = Real { 1 }, .count = 5 }, { .min = Real { 0 }, .max = Real { 1 }, .count = 5 });
-		const auto u2 = pde::MakeField<provider>(g2, [](const Real x, const Real y) { return x + y; });
+		const auto u2 = pde::MakeField<domain>(g2, [](const Real x, const Real y) { return x + y; });
 		EXPECT_NEAR(u2(4, 4), Real { 2 }, tol);
 
 		const auto g3 = pde::Grid3D<Real>::Uniform({ .min = Real { 0 }, .max = Real { 1 }, .count = 3 }, { .min = Real { 0 }, .max = Real { 1 }, .count = 3 },
 												   { .min = Real { 0 }, .max = Real { 1 }, .count = 3 });
-		const auto u3 = pde::MakeField<provider>(g3, [](const Real x, const Real y, const Real z) { return x + y + z; });
+		const auto u3 = pde::MakeField<domain>(g3, [](const Real x, const Real y, const Real z) { return x + y + z; });
 		EXPECT_NEAR(u3(2, 2, 2), Real { 3 }, tol);
 
 		EXPECT_NEAR(pde::CflNumber(g1, std::array<Real, 1> { Real { 2 } }, static_cast<Real>(0.05)), Real { 1 }, tol);
@@ -140,11 +140,11 @@ namespace
 
 		// Contiguous 2D/3D PackFieldToVector & UnpackVectorToField
 		const auto g2c = pde::Grid2D<Real>::Uniform({ .min = Real { 0 }, .max = Real { 1 }, .count = 8 }, { .min = Real { 0 }, .max = Real { 1 }, .count = 4 });
-		const auto u2c = pde::MakeField<provider>(g2c, [](const Real x, const Real y) { return x + Real { 2 } * y; });
-		la::Vector<Real, provider> packed2(32);
-		pde::PackFieldToVector<2, Real, provider>(packed2.View(), u2c);
-		auto u2cOut = pde::MakeZeroField<provider>(g2c);
-		pde::UnpackVectorToField<2, Real, provider>(u2cOut, packed2.View());
+		const auto u2c = pde::MakeField<domain>(g2c, [](const Real x, const Real y) { return x + Real { 2 } * y; });
+		la::Vector<Real, domain> packed2(32);
+		pde::PackFieldToVector<2, Real, domain>(packed2.View(), u2c);
+		auto u2cOut = pde::MakeZeroField<domain>(g2c);
+		pde::UnpackVectorToField<2, Real, domain>(u2cOut, packed2.View());
 		EXPECT_LT(pde::LInfError(u2cOut, u2c), tol);
 	}
 }	 // namespace

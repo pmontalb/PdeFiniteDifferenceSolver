@@ -45,8 +45,8 @@ namespace pde
 	inline void AddBoundaryRhs(auto&& rhs, const Grid<DimT, RealT>& grid, const std::array<RealT, DimT>& velocity, const RealT diffusion,
 							   const BoundarySet<DimT, RealT>& bc, const RealT scale) noexcept
 	{
-		constexpr la::MemoryDomain provider = std::remove_cvref_t<decltype(rhs)>::DomainValue;
-		if constexpr (la::OnHost<provider>())
+		constexpr la::MemoryDomain domain = std::remove_cvref_t<decltype(rhs)>::DomainValue;
+		if constexpr (la::OnHost<domain>())
 		{
 			if constexpr (DimT == 1)
 				host::kernel::AddBoundaryRhs1D<RealT, AdvSchemeT>(rhs.Data(), grid, velocity[0], diffusion, bc, scale);
@@ -98,7 +98,7 @@ namespace pde
 
 	// Factored linear system (I - alpha * L) for 1D (tridiagonal / cyclic) or 2D/3D (CSR CG / BiCGSTAB).
 	// Factored once per step and reused across multiple stages (e.g. TR-BDF2, TR-TR-BDF3).
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT, bool IsSymmetricT = true>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT, bool IsSymmetricT = true>
 	class FactoredImplicitOperator
 	{
 	public:
@@ -108,12 +108,12 @@ namespace pde
 		{
 			if constexpr (DimT == 1)
 			{
-				_op1D = AssembleTridiagonal1D<ProviderT, AdvSchemeT>(grid, velocity[0], diffusion, bc, -alpha, 1);
+				_op1D = AssembleTridiagonal1D<DomainT, AdvSchemeT>(grid, velocity[0], diffusion, bc, -alpha, 1);
 				if (_op1D.isPeriodic)
 					return _cyclicSolver.Factor(_op1D.matrix, _op1D.bottomLeft, _op1D.topRight);
 				else
 				{
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 						return _babeSolver.Factor(_op1D.matrix);
 					else
 						return _tridiagSolver.Factor(_op1D.matrix);
@@ -121,29 +121,39 @@ namespace pde
 			}
 			else
 			{
-				if constexpr (la::OnHost<ProviderT>())
-				{
-					if constexpr (DimT == 2)
-						_csr = AssembleCsr2D<ProviderT, AdvSchemeT>(grid, velocity, diffusion, bc, -alpha, 1);
-					else
-						_csr = AssembleCsr3D<ProviderT, AdvSchemeT>(grid, velocity, diffusion, bc, -alpha, 1);
+				if constexpr (DimT == 2)
+					_csr = AssembleCsr2D<DomainT, AdvSchemeT>(grid, velocity, diffusion, bc, -alpha, 1);
+				else
+					_csr = AssembleCsr3D<DomainT, AdvSchemeT>(grid, velocity, diffusion, bc, -alpha, 1);
 
+				if constexpr (la::OnHost<DomainT>())
+				{
 					const auto maxIter = std::max<std::size_t>(200, 4 * _csr.Rows());
 					if constexpr (IsSymmetricT)
 					{
-						_cgSolver = la::sparse::CgSolver<RealT, ProviderT>(maxIter, DefaultIterativeTolerance<RealT>());
+						_cgSolver = la::sparse::CgSolver<RealT, DomainT>(maxIter, DefaultIterativeTolerance<RealT>());
 						return _cgSolver.Factor(_csr);
 					}
 					else
 					{
-						_bicgSolver = la::sparse::BiCgStabSolver<RealT, ProviderT>(maxIter, DefaultIterativeTolerance<RealT>());
+						_bicgSolver = la::sparse::BiCgStabSolver<RealT, DomainT>(maxIter, DefaultIterativeTolerance<RealT>());
 						return _bicgSolver.Factor(_csr);
 					}
 				}
 				else
 				{
-					assert(false && "2D/3D full implicit CSR iterative solvers require a host provider; use explicit or 1D implicit on CUDA");
+#ifdef PDE_USE_CUDA
+					const auto nTotal = _csr.Rows();
+					if (_qrSol.Rows() != nTotal || _qrSol.Cols() != 1)
+					{
+						_qrSol = la::Matrix<RealT, DomainT>(nTotal, 1);
+						_qrRhs = la::Matrix<RealT, DomainT>(nTotal, 1);
+					}
+					return _qrSolver.Precompute(_csr);
+#else
+					assert(false);
 					return false;
+#endif
 				}
 			}
 		}
@@ -153,13 +163,13 @@ namespace pde
 		{
 			if constexpr (DimT == 1)
 			{
-				auto flatX = AsFlatVectorView<DimT, RealT, ProviderT>(x);
-				const auto flatB = AsConstFlatVectorView<DimT, RealT, ProviderT>(b);
+				auto flatX = AsFlatVectorView<DimT, RealT, DomainT>(x);
+				const auto flatB = AsConstFlatVectorView<DimT, RealT, DomainT>(b);
 				if (_op1D.isPeriodic)
 					return _cyclicSolver.Solve(flatX, flatB);
 				else
 				{
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 						return _babeSolver.Solve(flatX, flatB);
 					else
 						return _tridiagSolver.Solve(flatX, flatB);
@@ -167,7 +177,7 @@ namespace pde
 			}
 			else
 			{
-				if constexpr (la::OnHost<ProviderT>())
+				if constexpr (la::OnHost<DomainT>())
 				{
 					const auto solveFlat = [&](auto&& vx, const auto& vb) noexcept -> bool
 					{
@@ -178,38 +188,71 @@ namespace pde
 					};
 
 					if (IsContiguousField<DimT>(x) && IsContiguousField<DimT>(b))
-						return solveFlat(AsFlatVectorView<DimT, RealT, ProviderT>(x), AsConstFlatVectorView<DimT, RealT, ProviderT>(b));
+						return solveFlat(AsFlatVectorView<DimT, RealT, DomainT>(x), AsConstFlatVectorView<DimT, RealT, DomainT>(b));
 
 					const auto nTotal = FieldElementCount<DimT>(x);
-					la::Vector<RealT, ProviderT> vecX(nTotal);
-					la::Vector<RealT, ProviderT> vecB(nTotal);
-					PackFieldToVector<DimT, RealT, ProviderT>(vecX.View(), x);
-					PackFieldToVector<DimT, RealT, ProviderT>(vecB.View(), b);
+					la::Vector<RealT, DomainT> vecX(nTotal);
+					la::Vector<RealT, DomainT> vecB(nTotal);
+					PackFieldToVector<DimT, RealT, DomainT>(vecX.View(), x);
+					PackFieldToVector<DimT, RealT, DomainT>(vecB.View(), b);
 					const auto ok = solveFlat(vecX.View(), vecB.View());
 					if (ok)
-						UnpackVectorToField<DimT, RealT, ProviderT>(x, vecX.View());
+						UnpackVectorToField<DimT, RealT, DomainT>(x, vecX.View());
 					return ok;
 				}
 				else
 				{
+#ifdef PDE_USE_CUDA
+					const auto nTotal = FieldElementCount<DimT>(x);
+					bool ok = false;
+					if (IsContiguousField<DimT>(b))
+					{
+						const la::MatrixView<const RealT, DomainT> bView(b.Data(), nTotal, 1, nTotal);
+						ok = _qrSolver.Solve(_qrSol, bView);
+					}
+					else
+					{
+						PackFieldToVector<DimT, RealT, DomainT>(_qrRhs.Column(0), b);
+						ok = _qrSolver.Solve(_qrSol, _qrRhs.View());
+					}
+					if (ok)
+					{
+						if (IsContiguousField<DimT>(x))
+							la::Copy(AsFlatVectorView<DimT, RealT, DomainT>(x), _qrSol.Column(0));
+						else
+							UnpackVectorToField<DimT, RealT, DomainT>(x, _qrSol.Column(0));
+					}
+					return ok;
+#else
 					assert(false);
 					return false;
+#endif
 				}
 			}
 		}
 
 	private:
-		using HostBabeSolver = std::conditional_t<la::OnHost<ProviderT>(), la::BurnAtBothEndsTridiagonalSolver<RealT, ProviderT>, std::monostate>;
-		using HostCgSolver = std::conditional_t<la::OnHost<ProviderT>(), la::sparse::CgSolver<RealT, ProviderT>, std::monostate>;
-		using HostBiCgSolver = std::conditional_t<la::OnHost<ProviderT>(), la::sparse::BiCgStabSolver<RealT, ProviderT>, std::monostate>;
+		using HostBabeSolver = std::conditional_t<la::OnHost<DomainT>(), la::BurnAtBothEndsTridiagonalSolver<RealT, DomainT>, std::monostate>;
+		using HostCgSolver = std::conditional_t<la::OnHost<DomainT>(), la::sparse::CgSolver<RealT, DomainT>, std::monostate>;
+		using HostBiCgSolver = std::conditional_t<la::OnHost<DomainT>(), la::sparse::BiCgStabSolver<RealT, DomainT>, std::monostate>;
+#ifdef PDE_USE_CUDA
+		using DeviceQrSolver = std::conditional_t<!la::OnHost<DomainT>(), la::QrSparseSolver<RealT, DomainT>, std::monostate>;
+		using DeviceBufferMatrix = std::conditional_t<!la::OnHost<DomainT>(), la::Matrix<RealT, DomainT>, std::monostate>;
+#else
+		using DeviceQrSolver = std::monostate;
+		using DeviceBufferMatrix = std::monostate;
+#endif
 
-		TridiagonalOperator1D<RealT, ProviderT> _op1D {};
+		TridiagonalOperator1D<RealT, DomainT> _op1D {};
 		HostBabeSolver _babeSolver {};
-		la::ThomasTridiagonalSolver<RealT, ProviderT> _tridiagSolver {};
-		la::CyclicTridiagonalSolver<RealT, ProviderT> _cyclicSolver {};
+		la::ThomasTridiagonalSolver<RealT, DomainT> _tridiagSolver {};
+		la::CyclicTridiagonalSolver<RealT, DomainT> _cyclicSolver {};
 
-		la::SparseMatrix<RealT, ProviderT, la::SparseFormat::CSR> _csr {};
+		la::SparseMatrix<RealT, DomainT, la::SparseFormat::CSR> _csr {};
 		HostCgSolver _cgSolver {};
 		HostBiCgSolver _bicgSolver {};
+		DeviceQrSolver _qrSolver {};
+		DeviceBufferMatrix _qrSol {};
+		DeviceBufferMatrix _qrRhs {};
 	};
 }	 // namespace pde

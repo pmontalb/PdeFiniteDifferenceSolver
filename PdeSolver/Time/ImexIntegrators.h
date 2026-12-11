@@ -35,53 +35,53 @@ namespace pde
 	[[nodiscard]] consteval RealT ImexArk2Gamma() noexcept
 	{
 		double x = 1.4142135623730950488;
-		for (int i = 0; i < 6; ++i)
+		for (std::size_t i = 0; i < 6; ++i)
 			x = 0.5 * (x + 2.0 / x);
 		return static_cast<RealT>(1.0 - 1.0 / x);
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct ImexWorkspace
 	{
 		// Scratch buffer for right-hand side evaluations.
-		FieldStorageT<DimT, RealT, ProviderT> rhs {};
+		FieldStorageT<DimT, RealT, DomainT> rhs {};
 		// Explicit right-hand side at the start of the step.
-		FieldStorageT<DimT, RealT, ProviderT> f0 {};
+		FieldStorageT<DimT, RealT, DomainT> f0 {};
 		// Explicit right-hand side at the intermediate stage.
-		FieldStorageT<DimT, RealT, ProviderT> f1 {};
+		FieldStorageT<DimT, RealT, DomainT> f1 {};
 		// Implicit right-hand side at the intermediate stage.
-		FieldStorageT<DimT, RealT, ProviderT> g1 {};
+		FieldStorageT<DimT, RealT, DomainT> g1 {};
 		// Intermediate stage solution field.
-		FieldStorageT<DimT, RealT, ProviderT> u1 {};
+		FieldStorageT<DimT, RealT, DomainT> u1 {};
 		// Solution field from the previous step for multistep SBDF2.
-		FieldStorageT<DimT, RealT, ProviderT> uPrev {};
+		FieldStorageT<DimT, RealT, DomainT> uPrev {};
 		// Explicit right-hand side from the previous step for multistep SBDF2.
-		FieldStorageT<DimT, RealT, ProviderT> fPrev {};
+		FieldStorageT<DimT, RealT, DomainT> fPrev {};
 		// Time step size used in the previous step.
 		RealT dtPrev = 0;
 		// Whether valid previous-step history is available for SBDF2.
 		bool hasPrev = false;
 		// Reusable spatial scratch buffers for operator application.
-		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
+		SpatialScratch<DimT, RealT, DomainT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needHistory) noexcept
 		{
 			if (rhs.Empty())
-				rhs = MakeZeroField<ProviderT>(grid);
+				rhs = MakeZeroField<DomainT>(grid);
 			if (f0.Empty())
-				f0 = MakeZeroField<ProviderT>(grid);
+				f0 = MakeZeroField<DomainT>(grid);
 			if (f1.Empty())
-				f1 = MakeZeroField<ProviderT>(grid);
+				f1 = MakeZeroField<DomainT>(grid);
 			if (g1.Empty())
-				g1 = MakeZeroField<ProviderT>(grid);
+				g1 = MakeZeroField<DomainT>(grid);
 			if (u1.Empty())
-				u1 = MakeZeroField<ProviderT>(grid);
+				u1 = MakeZeroField<DomainT>(grid);
 			if (needHistory)
 			{
 				if (uPrev.Empty())
-					uPrev = MakeZeroField<ProviderT>(grid);
+					uPrev = MakeZeroField<DomainT>(grid);
 				if (fPrev.Empty())
-					fPrev = MakeZeroField<ProviderT>(grid);
+					fPrev = MakeZeroField<DomainT>(grid);
 			}
 		}
 
@@ -92,10 +92,10 @@ namespace pde
 		}
 	};
 
-	template<typename TimeSchemeT, typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<typename TimeSchemeT, typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 		requires isImexTimeScheme<TimeSchemeT>
-	inline void StepImex(auto&& uNext, const auto& uCurr, const RealT dt, const AdvectionDiffusionPde<DimT, RealT, ProviderT>& problem,
-						 ImexWorkspace<DimT, RealT, ProviderT>& ws) noexcept
+	inline void StepImex(auto&& uNext, const auto& uCurr, const RealT dt, const AdvectionDiffusionPde<DimT, RealT, DomainT>& problem,
+						 ImexWorkspace<DimT, RealT, DomainT>& ws) noexcept
 	{
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		static_assert(std::is_same_v<DiffScheme, Central2>, "IMEX integrators require Central2 for the implicit diffusion part");
@@ -112,7 +112,7 @@ namespace pde
 			const auto alpha = gamma * dt;
 
 			// Factor pure symmetric diffusion operator (I - gamma * dt * D * L) ONCE for both stages
-			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
+			FactoredImplicitOperator<DimT, RealT, DomainT, true> diffSys {};
 			if (!diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, alpha))
 			{
 				// LCOV_EXCL_START
@@ -188,7 +188,7 @@ namespace pde
 			ws.uPrev.CopyFrom(uCurr);
 			ws.fPrev.CopyFrom(ws.f0);
 
-			FactoredImplicitOperator<DimT, RealT, ProviderT, true> diffSys {};
+			FactoredImplicitOperator<DimT, RealT, DomainT, true> diffSys {};
 			if (!diffSys.template Factor<Central2>(problem.grid, zeroVel, problem.diffusion, problem.bc, effDt))
 			{
 				// LCOV_EXCL_START

@@ -11,13 +11,13 @@
 namespace pde
 {
 	// Pure Parabolic PDE: u_t = div(D grad u)
-	template<std::size_t DimT, std::floating_point RealT = double, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
+	template<std::size_t DimT, std::floating_point RealT = double, la::MemoryDomain DomainT = la::defaultMemoryDomain>
 		requires (DimT >= 1 && DimT <= 3)
 	struct ParabolicPde
 	{
 		using RealType = RealT;
 		static constexpr std::size_t dimensions = DimT;
-		static constexpr la::MemoryDomain provider = ProviderT;
+		static constexpr la::MemoryDomain domain = DomainT;
 		static constexpr std::size_t timeOrder = 1;
 
 		// Spatial grid on which the parabolic equation is discretized.
@@ -30,12 +30,12 @@ namespace pde
 		BoundarySet<DimT, RealT> bc = BoundarySet<DimT, RealT>::All(BoundaryCondition<RealT>::Dirichlet());
 	};
 
-	template<std::floating_point RealT = double, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
-	using ParabolicPde1D = ParabolicPde<1, RealT, ProviderT>;
+	template<std::floating_point RealT = double, la::MemoryDomain DomainT = la::defaultMemoryDomain>
+	using ParabolicPde1D = ParabolicPde<1, RealT, DomainT>;
 
-	template<std::floating_point RealT = double, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
-	using ParabolicPde2D = ParabolicPde<2, RealT, ProviderT>;
+	template<std::floating_point RealT = double, la::MemoryDomain DomainT = la::defaultMemoryDomain>
+	using ParabolicPde2D = ParabolicPde<2, RealT, DomainT>;
 
-	template<std::floating_point RealT = double, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
-	using ParabolicPde3D = ParabolicPde<3, RealT, ProviderT>;
+	template<std::floating_point RealT = double, la::MemoryDomain DomainT = la::defaultMemoryDomain>
+	using ParabolicPde3D = ParabolicPde<3, RealT, DomainT>;
 }	 // namespace pde

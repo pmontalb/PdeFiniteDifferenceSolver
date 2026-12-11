@@ -36,11 +36,11 @@ namespace pde
 	template<typename T>
 	inline constexpr bool isSpaceTimeScheme = std::is_same_v<T, LaxFriedrichs> || std::is_same_v<T, LaxWendroff> || std::is_same_v<T, MacCormack>;
 
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct SpaceTimeWorkspace
 	{
 		// Intermediate field buffer for predictor or dimensional-sweep stages.
-		FieldStorageT<DimT, RealT, ProviderT> scratch {};
+		FieldStorageT<DimT, RealT, DomainT> scratch {};
 		// Padded 1D line buffer for host stencil evaluations.
 		std::vector<RealT> lineBuf {};
 		// Host buffer for half-step cell interface values.
@@ -49,7 +49,7 @@ namespace pde
 		void EnsureAllocated(const Grid<DimT, RealT>& grid) noexcept
 		{
 			if (scratch.Empty())
-				scratch = MakeZeroField<ProviderT>(grid);
+				scratch = MakeZeroField<DomainT>(grid);
 		}
 	};
 
@@ -118,12 +118,12 @@ namespace pde
 	}	 // namespace host::kernel
 
 	// Dimensionally split (Strang for 2nd order, Lie for 1st order) space-time step for 1D/2D/3D AdvectionPde.
-	template<typename TimeSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT, AdvectionFluxType FluxTypeT>
+	template<typename TimeSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT, AdvectionFluxType FluxTypeT>
 		requires isSpaceTimeScheme<TimeSchemeT>
-	inline void StepSpaceTime(auto&& uNext, const auto& uCurr, const RealT dt, const AdvectionPde<DimT, RealT, ProviderT, FluxTypeT>& problem,
-							  SpaceTimeWorkspace<DimT, RealT, ProviderT>& ws) noexcept
+	inline void StepSpaceTime(auto&& uNext, const auto& uCurr, const RealT dt, const AdvectionPde<DimT, RealT, DomainT, FluxTypeT>& problem,
+							  SpaceTimeWorkspace<DimT, RealT, DomainT>& ws) noexcept
 	{
-		static_assert(la::OnHost<ProviderT>(), "Space-time schemes currently require a host provider");
+		static_assert(la::OnHost<DomainT>(), "Space-time schemes currently require a host domain");
 
 		const auto sweepLine = [&](RealT* const out, const std::size_t strideOut, const RealT* const in, const std::size_t strideIn, const std::size_t n,
 								   const std::vector<RealT>& spacings, const BoundaryCondition<RealT>& lowBc, const BoundaryCondition<RealT>& highBc,
@@ -144,9 +144,7 @@ namespace pde
 		};
 
 		if constexpr (DimT == 1)
-		{
 			sweepLine(uNext.Data(), 1, uCurr.Data(), 1, problem.grid.Count(0), problem.grid.Spacings(0), problem.bc.Low(0), problem.bc.High(0), problem.velocity[0], dt);
-		}
 		else if constexpr (DimT == 2)
 		{
 			ws.EnsureAllocated(problem.grid);

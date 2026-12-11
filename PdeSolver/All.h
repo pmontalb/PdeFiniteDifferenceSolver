@@ -16,7 +16,7 @@
 #include "Problems/AdvectionPde.h"
 #include "Problems/ParabolicPde.h"
 #include "Problems/WavePde.h"
-#include "Solvers/Solver.h"
+#include "Solver.h"
 #include "Space/AdvectionSchemes.h"
 #include "Space/DiffusionSchemes.h"
 #include "Space/SparseAssembly.h"

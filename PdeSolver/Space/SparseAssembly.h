@@ -15,11 +15,11 @@
 
 namespace pde
 {
-	template<std::floating_point RealT, la::MemoryDomain ProviderT = la::defaultMemoryDomain>
+	template<std::floating_point RealT, la::MemoryDomain DomainT = la::defaultMemoryDomain>
 	struct TridiagonalOperator1D
 	{
 		// Tridiagonal matrix holding the lower, main, and upper diagonals.
-		la::TridiagonalMatrix<RealT, ProviderT> matrix {};
+		la::TridiagonalMatrix<RealT, DomainT> matrix {};
 		// Corner entry at (n - 1, 0) for periodic boundary wrap-around.
 		RealT bottomLeft = 0;
 		// Corner entry at (0, n - 1) for periodic boundary wrap-around.
@@ -32,9 +32,9 @@ namespace pde
 	//   A = diagShift * I + scale * (diffusion * d^2/dx^2 - velocity * d/dx)
 	// Supports arbitrary (uniform or non-uniform) spacings and Periodic / Dirichlet / Neumann / Outflow BCs.
 	// AdvSchemeT may be Central2 or Upwind1.
-	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, typename AdvSchemeT = Central2, std::floating_point RealT>
+	template<la::MemoryDomain DomainT = la::defaultMemoryDomain, typename AdvSchemeT = Central2, std::floating_point RealT>
 		requires (std::is_same_v<AdvSchemeT, Central2> || std::is_same_v<AdvSchemeT, Upwind1>)
-	[[nodiscard]] inline TridiagonalOperator1D<RealT, ProviderT> AssembleTridiagonalAxis(const std::vector<RealT>& spacings, const std::type_identity_t<RealT> velocity,
+	[[nodiscard]] inline TridiagonalOperator1D<RealT, DomainT> AssembleTridiagonalAxis(const std::vector<RealT>& spacings, const std::type_identity_t<RealT> velocity,
 																						 const std::type_identity_t<RealT> diffusion, const BoundaryCondition<RealT>& lowBc,
 																						 const BoundaryCondition<RealT>& highBc, const std::type_identity_t<RealT> scale = 1,
 																						 const std::type_identity_t<RealT> diagShift = 0) noexcept
@@ -158,27 +158,27 @@ namespace pde
 			}
 		}
 
-		TridiagonalOperator1D<RealT, ProviderT> op {};
-		op.matrix = la::TridiagonalMatrix<RealT, ProviderT>(la::Vector<RealT, ProviderT>(lower), la::Vector<RealT, ProviderT>(diag), la::Vector<RealT, ProviderT>(upper));
+		TridiagonalOperator1D<RealT, DomainT> op {};
+		op.matrix = la::TridiagonalMatrix<RealT, DomainT>(la::Vector<RealT, DomainT>(lower), la::Vector<RealT, DomainT>(diag), la::Vector<RealT, DomainT>(upper));
 		op.bottomLeft = bottomLeft;
 		op.topRight = topRight;
 		op.isPeriodic = periodic;
 		return op;
 	}
 
-	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, typename AdvSchemeT = Central2, std::floating_point RealT>
-	[[nodiscard]] inline TridiagonalOperator1D<RealT, ProviderT> AssembleTridiagonal1D(const Grid1D<RealT>& grid, const std::type_identity_t<RealT> velocity,
+	template<la::MemoryDomain DomainT = la::defaultMemoryDomain, typename AdvSchemeT = Central2, std::floating_point RealT>
+	[[nodiscard]] inline TridiagonalOperator1D<RealT, DomainT> AssembleTridiagonal1D(const Grid1D<RealT>& grid, const std::type_identity_t<RealT> velocity,
 																					   const std::type_identity_t<RealT> diffusion, const BoundarySet1D<RealT>& bc,
 																					   const std::type_identity_t<RealT> scale = 1,
 																					   const std::type_identity_t<RealT> diagShift = 0) noexcept
 	{
-		return AssembleTridiagonalAxis<ProviderT, AdvSchemeT>(grid.Spacings(0), velocity, diffusion, bc.Low(0), bc.High(0), scale, diagShift);
+		return AssembleTridiagonalAxis<DomainT, AdvSchemeT>(grid.Spacings(0), velocity, diffusion, bc.Low(0), bc.High(0), scale, diagShift);
 	}
 
 	// Assembles a 2D CSR operator: A = diagShift * I + scale * (D * laplacian - vx * d/dx - vy * d/dy)
 	// Indexing matches column-major la::Matrix: flatIdx(i, j) = i + j * nx.
-	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, typename AdvSchemeT = Central2, std::floating_point RealT>
-	[[nodiscard]] inline la::SparseMatrix<RealT, ProviderT, la::SparseFormat::CSR> AssembleCsr2D(const Grid2D<RealT>& grid, const std::array<RealT, 2>& velocity,
+	template<la::MemoryDomain DomainT = la::defaultMemoryDomain, typename AdvSchemeT = Central2, std::floating_point RealT>
+	[[nodiscard]] inline la::SparseMatrix<RealT, DomainT, la::SparseFormat::CSR> AssembleCsr2D(const Grid2D<RealT>& grid, const std::array<RealT, 2>& velocity,
 																								 const std::type_identity_t<RealT> diffusion, const BoundarySet2D<RealT>& bc,
 																								 const std::type_identity_t<RealT> scale = 1,
 																								 const std::type_identity_t<RealT> diagShift = 0) noexcept
@@ -193,6 +193,7 @@ namespace pde
 		const auto& lx = opX.matrix.GetLowerDiagonal();
 		const auto& dx = opX.matrix.GetDiagonal();
 		const auto& ux = opX.matrix.GetUpperDiagonal();
+
 		const auto& ly = opY.matrix.GetLowerDiagonal();
 		const auto& dy = opY.matrix.GetDiagonal();
 		const auto& uy = opY.matrix.GetUpperDiagonal();
@@ -232,13 +233,13 @@ namespace pde
 			}
 		}
 
-		return la::SparseMatrix<RealT, ProviderT, la::SparseFormat::CSR>(triples, total, total);
+		return la::SparseMatrix<RealT, DomainT, la::SparseFormat::CSR>(triples, total, total);
 	}
 
 	// Assembles a 3D CSR operator: A = diagShift * I + scale * (D * laplacian - v . grad)
 	// Indexing matches ColumnRowDepthTensor: flatIdx(i, j, k) = i + j * nx + k * nx * ny.
-	template<la::MemoryDomain ProviderT = la::defaultMemoryDomain, typename AdvSchemeT = Central2, std::floating_point RealT>
-	[[nodiscard]] inline la::SparseMatrix<RealT, ProviderT, la::SparseFormat::CSR> AssembleCsr3D(const Grid3D<RealT>& grid, const std::array<RealT, 3>& velocity,
+	template<la::MemoryDomain DomainT = la::defaultMemoryDomain, typename AdvSchemeT = Central2, std::floating_point RealT>
+	[[nodiscard]] inline la::SparseMatrix<RealT, DomainT, la::SparseFormat::CSR> AssembleCsr3D(const Grid3D<RealT>& grid, const std::array<RealT, 3>& velocity,
 																								 const std::type_identity_t<RealT> diffusion, const BoundarySet3D<RealT>& bc,
 																								 const std::type_identity_t<RealT> scale = 1,
 																								 const std::type_identity_t<RealT> diagShift = 0) noexcept
@@ -255,9 +256,11 @@ namespace pde
 		const auto& lx = opX.matrix.GetLowerDiagonal();
 		const auto& dx = opX.matrix.GetDiagonal();
 		const auto& ux = opX.matrix.GetUpperDiagonal();
+
 		const auto& ly = opY.matrix.GetLowerDiagonal();
 		const auto& dy = opY.matrix.GetDiagonal();
 		const auto& uy = opY.matrix.GetUpperDiagonal();
+
 		const auto& lz = opZ.matrix.GetLowerDiagonal();
 		const auto& dz = opZ.matrix.GetDiagonal();
 		const auto& uz = opZ.matrix.GetUpperDiagonal();
@@ -310,6 +313,6 @@ namespace pde
 			}
 		}
 
-		return la::SparseMatrix<RealT, ProviderT, la::SparseFormat::CSR>(triples, total, total);
+		return la::SparseMatrix<RealT, DomainT, la::SparseFormat::CSR>(triples, total, total);
 	}
 }	 // namespace pde

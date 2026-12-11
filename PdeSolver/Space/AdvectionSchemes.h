@@ -8,7 +8,10 @@ namespace pde
 {
 	enum class AdvectionFluxType
 	{
+		// f(u) = v * u
 		Linear,
+
+		// f(u) 1/2 * v * u^2
 		Burgers
 	};
 
@@ -19,11 +22,22 @@ namespace pde
 	};
 
 	// Slope limiter scaling the MUSCL reconstruction to keep the scheme TVD (Total Variation Diminishing) near sharp gradients.
+	// All of those are function of the slope ratio:
+	// r = (u_{i} - u_{i - 1})) / (u_{i + 1} - u_{i})
+	// or
+	// r = (u_{i + 2} - u_{i + 1})) / (u_{i + 1} - u_{i})
 	enum class FluxLimiter
 	{
+		// f(r) = min(1, r)
 		Minmod,
+
+		// f(r) = (2 * r) / (1 + r)
 		VanLeer,
+
+		// f(r) = max[min(2 * r, 1), min(r, 2)];
 		Superbee,
+
+		// f(r) = min(2 * r, 1/2 * (1 + r), 2);
 		Mc
 	};
 
@@ -41,9 +55,14 @@ namespace pde
 	using MusclSuperbee = MusclTvd<FluxLimiter::Superbee>;
 	using MusclMc = MusclTvd<FluxLimiter::Mc>;
 
+	// WENO nonlinear weight schemes: omega_k = alpha_k / sum_j(alpha_j) blends candidate reconstructions q_k as
+	// f_hat = sum_k(omega_k * q_k) using ideal weights d_k and smoothness indicators beta_k.
 	enum class WenoWeighting
 	{
+		// alpha_k = d_k / (eps + beta_k)^2 (may lose order at smooth critical points).
 		JiangShu,
+
+		// alpha_k = d_k * (1 + (tau / (eps + beta_k))^2), with tau = |beta_0 - beta_{r-1}| (preserves optimal order at critical points).
 		Z
 	};
 

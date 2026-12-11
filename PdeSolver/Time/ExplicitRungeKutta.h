@@ -74,34 +74,34 @@ namespace pde
 		std::is_same_v<T, ExplicitEuler> || std::is_same_v<T, Rk2> || std::is_same_v<T, RungeKuttaRalston> || std::is_same_v<T, Rk3> || std::is_same_v<T, Rk4>
 		|| std::is_same_v<T, RungeKuttaThreeEight> || std::is_same_v<T, SspRk2> || std::is_same_v<T, SspRk3> || std::is_same_v<T, RungeKuttaFehlberg45>;
 
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct ExplicitRkWorkspace
 	{
 		// Intermediate stage field buffer.
-		FieldStorageT<DimT, RealT, ProviderT> stage {};
+		FieldStorageT<DimT, RealT, DomainT> stage {};
 		// First Runge-Kutta stage slope buffer.
-		FieldStorageT<DimT, RealT, ProviderT> k1 {};
+		FieldStorageT<DimT, RealT, DomainT> k1 {};
 		// Second Runge-Kutta stage slope buffer.
-		FieldStorageT<DimT, RealT, ProviderT> k2 {};
+		FieldStorageT<DimT, RealT, DomainT> k2 {};
 		// Third Runge-Kutta stage slope buffer.
-		FieldStorageT<DimT, RealT, ProviderT> k3 {};
+		FieldStorageT<DimT, RealT, DomainT> k3 {};
 		// Fourth Runge-Kutta stage slope buffer.
-		FieldStorageT<DimT, RealT, ProviderT> k4 {};
+		FieldStorageT<DimT, RealT, DomainT> k4 {};
 		// Fifth Runge-Kutta stage slope buffer.
-		FieldStorageT<DimT, RealT, ProviderT> k5 {};
+		FieldStorageT<DimT, RealT, DomainT> k5 {};
 		// Sixth Runge-Kutta stage slope buffer.
-		FieldStorageT<DimT, RealT, ProviderT> k6 {};
+		FieldStorageT<DimT, RealT, DomainT> k6 {};
 		// Embedded error estimate buffer for adaptive RK45.
-		FieldStorageT<DimT, RealT, ProviderT> errBuf {};
+		FieldStorageT<DimT, RealT, DomainT> errBuf {};
 		// Reusable spatial scratch buffers for operator application.
-		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
+		SpatialScratch<DimT, RealT, DomainT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const std::size_t numBuffers) noexcept
 		{
-			const auto ensure = [&](FieldStorageT<DimT, RealT, ProviderT>& buf)
+			const auto ensure = [&](FieldStorageT<DimT, RealT, DomainT>& buf)
 			{
 				if (buf.Empty())
-					buf = MakeZeroField<ProviderT>(grid);
+					buf = MakeZeroField<DomainT>(grid);
 			};
 
 			if (numBuffers >= 1)
@@ -126,7 +126,7 @@ namespace pde
 	template<typename TimeSchemeT, typename SpaceSchemeT, typename ProblemT>
 		requires isExplicitRkScheme<TimeSchemeT>
 	inline void StepExplicitRk(auto&& uNext, const auto& uCurr, const typename ProblemT::RealType dt, const ProblemT& problem,
-							   ExplicitRkWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::provider>& ws) noexcept
+							   ExplicitRkWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::domain>& ws) noexcept
 	{
 		constexpr auto dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
@@ -289,63 +289,99 @@ namespace pde
 			if (uNext.Data() != uCurr.Data())
 				uNext.CopyFrom(uCurr);
 
+			// Adaptive step-size controller parameters.
 			constexpr auto atol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-7);
 			constexpr auto rtol = std::is_same_v<RealT, float> ? static_cast<RealT>(1e-4f) : static_cast<RealT>(1e-7);
 			constexpr auto safety = RealT { 0.9 };
+			constexpr auto errorExponent = RealT { 0.2 };
+			constexpr auto minScaleFactor = RealT { 0.2 };
+			constexpr auto maxScaleFactor = RealT { 4 };
+			constexpr std::size_t maxSubsteps = 4096;
 			const auto minH = dt * static_cast<RealT>(1e-6);
 			const auto sqrtCount = std::sqrt(static_cast<RealT>(FieldElementCount<dim>(uNext)));
 
+			// Fehlberg 4(5) Butcher tableau: stage coupling coefficients a_{ij}.
+			constexpr auto a21 = RealT { 0.25 };
+			constexpr auto a31 = static_cast<RealT>(3) / 32;
+			constexpr auto a32 = static_cast<RealT>(9) / 32;
+			constexpr auto a41 = static_cast<RealT>(1932) / 2197;
+			constexpr auto a42 = static_cast<RealT>(-7200) / 2197;
+			constexpr auto a43 = static_cast<RealT>(7296) / 2197;
+			constexpr auto a51 = static_cast<RealT>(439) / 216;
+			constexpr auto a52 = RealT { -8 };
+			constexpr auto a53 = static_cast<RealT>(3680) / 513;
+			constexpr auto a54 = static_cast<RealT>(-845) / 4104;
+			constexpr auto a61 = static_cast<RealT>(-8) / 27;
+			constexpr auto a62 = RealT { 2 };
+			constexpr auto a63 = static_cast<RealT>(-3544) / 2565;
+			constexpr auto a64 = static_cast<RealT>(1859) / 4104;
+			constexpr auto a65 = static_cast<RealT>(-11) / 40;
+
+			// Embedded error weights e_i = b5_i - b4_i (e_2 = 0).
+			constexpr auto e1 = static_cast<RealT>(1) / 360;
+			constexpr auto e3 = static_cast<RealT>(-128) / 4275;
+			constexpr auto e4 = static_cast<RealT>(-2197) / 75240;
+			constexpr auto e5 = static_cast<RealT>(1) / 50;
+			constexpr auto e6 = static_cast<RealT>(2) / 55;
+
+			// 5th-order solution weights b5_i (b5_2 = 0).
+			constexpr auto b1 = static_cast<RealT>(16) / 135;
+			constexpr auto b3 = static_cast<RealT>(6656) / 12825;
+			constexpr auto b4 = static_cast<RealT>(28561) / 56430;
+			constexpr auto b5 = static_cast<RealT>(-9) / 50;
+			constexpr auto b6 = static_cast<RealT>(2) / 55;
+
 			RealT remaining = dt;
 			RealT h = dt;
-			for (int iter = 0; iter < 4096 && remaining > 0; ++iter)
+			for (std::size_t iter = 0; iter < maxSubsteps && remaining > 0; ++iter)
 			{
 				if (h > remaining)
 					h = remaining;
 
 				EvaluateRhs<SpaceSchemeT>(ws.k1.View(), uNext, problem, ws.spatialScratch);
 
-				// Stage 2: u + (1/4)*h*k1
+				// Stage 2
 				ws.stage.CopyFrom(uNext);
-				AddEqualField<dim>(ws.stage, ws.k1, RealT { 0.25 } * h);
+				AddEqualField<dim>(ws.stage, ws.k1, a21 * h);
 				EvaluateRhs<SpaceSchemeT>(ws.k2.View(), ws.stage, problem, ws.spatialScratch);
 
-				// Stage 3: u + (3/32)*h*k1 + (9/32)*h*k2
+				// Stage 3
 				ws.stage.CopyFrom(uNext);
-				AddEqualField<dim>(ws.stage, ws.k1, (static_cast<RealT>(3) / static_cast<RealT>(32)) * h);
-				AddEqualField<dim>(ws.stage, ws.k2, (static_cast<RealT>(9) / static_cast<RealT>(32)) * h);
+				AddEqualField<dim>(ws.stage, ws.k1, a31 * h);
+				AddEqualField<dim>(ws.stage, ws.k2, a32 * h);
 				EvaluateRhs<SpaceSchemeT>(ws.k3.View(), ws.stage, problem, ws.spatialScratch);
 
-				// Stage 4: u + (1932/2197)*h*k1 - (7200/2197)*h*k2 + (7296/2197)*h*k3
+				// Stage 4
 				ws.stage.CopyFrom(uNext);
-				AddEqualField<dim>(ws.stage, ws.k1, (static_cast<RealT>(1932) / static_cast<RealT>(2197)) * h);
-				AddEqualField<dim>(ws.stage, ws.k2, (static_cast<RealT>(-7200) / static_cast<RealT>(2197)) * h);
-				AddEqualField<dim>(ws.stage, ws.k3, (static_cast<RealT>(7296) / static_cast<RealT>(2197)) * h);
+				AddEqualField<dim>(ws.stage, ws.k1, a41 * h);
+				AddEqualField<dim>(ws.stage, ws.k2, a42 * h);
+				AddEqualField<dim>(ws.stage, ws.k3, a43 * h);
 				EvaluateRhs<SpaceSchemeT>(ws.k4.View(), ws.stage, problem, ws.spatialScratch);
 
-				// Stage 5: u + (439/216)*h*k1 - 8*h*k2 + (3680/513)*h*k3 - (845/4104)*h*k4
+				// Stage 5
 				ws.stage.CopyFrom(uNext);
-				AddEqualField<dim>(ws.stage, ws.k1, (static_cast<RealT>(439) / static_cast<RealT>(216)) * h);
-				AddEqualField<dim>(ws.stage, ws.k2, static_cast<RealT>(-8) * h);
-				AddEqualField<dim>(ws.stage, ws.k3, (static_cast<RealT>(3680) / static_cast<RealT>(513)) * h);
-				AddEqualField<dim>(ws.stage, ws.k4, (static_cast<RealT>(-845) / static_cast<RealT>(4104)) * h);
+				AddEqualField<dim>(ws.stage, ws.k1, a51 * h);
+				AddEqualField<dim>(ws.stage, ws.k2, a52 * h);
+				AddEqualField<dim>(ws.stage, ws.k3, a53 * h);
+				AddEqualField<dim>(ws.stage, ws.k4, a54 * h);
 				EvaluateRhs<SpaceSchemeT>(ws.k5.View(), ws.stage, problem, ws.spatialScratch);
 
-				// Stage 6: u - (8/27)*h*k1 + 2*h*k2 - (3544/2565)*h*k3 + (1859/4104)*h*k4 - (11/40)*h*k5
+				// Stage 6
 				ws.stage.CopyFrom(uNext);
-				AddEqualField<dim>(ws.stage, ws.k1, (static_cast<RealT>(-8) / static_cast<RealT>(27)) * h);
-				AddEqualField<dim>(ws.stage, ws.k2, static_cast<RealT>(2) * h);
-				AddEqualField<dim>(ws.stage, ws.k3, (static_cast<RealT>(-3544) / static_cast<RealT>(2565)) * h);
-				AddEqualField<dim>(ws.stage, ws.k4, (static_cast<RealT>(1859) / static_cast<RealT>(4104)) * h);
-				AddEqualField<dim>(ws.stage, ws.k5, (static_cast<RealT>(-11) / static_cast<RealT>(40)) * h);
+				AddEqualField<dim>(ws.stage, ws.k1, a61 * h);
+				AddEqualField<dim>(ws.stage, ws.k2, a62 * h);
+				AddEqualField<dim>(ws.stage, ws.k3, a63 * h);
+				AddEqualField<dim>(ws.stage, ws.k4, a64 * h);
+				AddEqualField<dim>(ws.stage, ws.k5, a65 * h);
 				EvaluateRhs<SpaceSchemeT>(ws.k6.View(), ws.stage, problem, ws.spatialScratch);
 
-				// Embedded error estimate: err = h * (e1*k1 + e3*k3 + e4*k4 + e5*k5 + e6*k6)
+				// Embedded error estimate: err = h * sum(e_i * k_i)
 				ws.errBuf.Fill(0);
-				AddEqualField<dim>(ws.errBuf, ws.k1, (static_cast<RealT>(1) / static_cast<RealT>(360)) * h);
-				AddEqualField<dim>(ws.errBuf, ws.k3, (static_cast<RealT>(-128) / static_cast<RealT>(4275)) * h);
-				AddEqualField<dim>(ws.errBuf, ws.k4, (static_cast<RealT>(-2197) / static_cast<RealT>(75240)) * h);
-				AddEqualField<dim>(ws.errBuf, ws.k5, (static_cast<RealT>(1) / static_cast<RealT>(50)) * h);
-				AddEqualField<dim>(ws.errBuf, ws.k6, (static_cast<RealT>(2) / static_cast<RealT>(55)) * h);
+				AddEqualField<dim>(ws.errBuf, ws.k1, e1 * h);
+				AddEqualField<dim>(ws.errBuf, ws.k3, e3 * h);
+				AddEqualField<dim>(ws.errBuf, ws.k4, e4 * h);
+				AddEqualField<dim>(ws.errBuf, ws.k5, e5 * h);
+				AddEqualField<dim>(ws.errBuf, ws.k6, e6 * h);
 
 				const auto errNorm = ws.errBuf.EuclideanNorm() / sqrtCount;
 				const auto uNorm = uNext.EuclideanNorm() / sqrtCount;
@@ -354,16 +390,16 @@ namespace pde
 				if (errNorm <= tol || h <= minH)
 				{
 					// Accept 5th-order update
-					AddEqualField<dim>(uNext, ws.k1, (static_cast<RealT>(16) / static_cast<RealT>(135)) * h);
-					AddEqualField<dim>(uNext, ws.k3, (static_cast<RealT>(6656) / static_cast<RealT>(12825)) * h);
-					AddEqualField<dim>(uNext, ws.k4, (static_cast<RealT>(28561) / static_cast<RealT>(56430)) * h);
-					AddEqualField<dim>(uNext, ws.k5, (static_cast<RealT>(-9) / static_cast<RealT>(50)) * h);
-					AddEqualField<dim>(uNext, ws.k6, (static_cast<RealT>(2) / static_cast<RealT>(55)) * h);
+					AddEqualField<dim>(uNext, ws.k1, b1 * h);
+					AddEqualField<dim>(uNext, ws.k3, b3 * h);
+					AddEqualField<dim>(uNext, ws.k4, b4 * h);
+					AddEqualField<dim>(uNext, ws.k5, b5 * h);
+					AddEqualField<dim>(uNext, ws.k6, b6 * h);
 					remaining -= h;
 				}
 
-				const auto ratio = (errNorm > 0) ? std::pow(tol / errNorm, RealT { 0.2 }) : 4;
-				const auto factor = std::clamp<RealT>(safety * ratio, RealT { 0.2 }, 4);
+				const auto ratio = (errNorm > 0) ? std::pow(tol / errNorm, errorExponent) : maxScaleFactor;
+				const auto factor = std::clamp<RealT>(safety * ratio, minScaleFactor, maxScaleFactor);
 				h = std::max(minH, h * factor);
 			}
 		}

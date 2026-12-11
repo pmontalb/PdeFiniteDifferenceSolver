@@ -1,4 +1,4 @@
-#include <PdeSolver/PdeSolver.h>
+#include <PdeSolver/All.h>
 
 #ifdef PDE_USE_CUDA
 	#include <cuda_runtime.h>
@@ -206,6 +206,23 @@ namespace
 			auto uGpuHost = CopyVecToHost(uGpu);
 			EXPECT_LT(pde::LInfError(uHost.View(), uGpuHost.View()), 1e-12);
 		}
+	}
+
+	TEST(CudaParityTests, Implicit2DQrParity)
+	{
+		const auto grid = pde::Grid2D<double>::Periodic({ .min = 0.0, .max = 1.0, .count = 16 }, { .min = 0.0, .max = 1.0, .count = 14 });
+		const pde::ParabolicPde2D<double, hostProvider> hostProb { .grid = grid, .diffusion = 0.1, .bc = pde::BoundarySet2D<double>::Periodic() };
+		const pde::ParabolicPde2D<double, gpuProvider> gpuProb { .grid = grid, .diffusion = 0.1, .bc = pde::BoundarySet2D<double>::Periodic() };
+
+		auto uHost = pde::MakeField<hostProvider>(grid, [](const double x, const double y) { return std::sin(twoPi * x) * std::cos(twoPi * y); });
+		auto uGpu = pde::MakeField<gpuProvider>(grid, [](const double x, const double y) { return std::sin(twoPi * x) * std::cos(twoPi * y); });
+
+		const auto timeGrid = pde::TimeGrid<double>::Uniform(0.0, 0.1, 5);
+		pde::Solver<decltype(hostProb), pde::Central2, pde::TrBdf2>(hostProb).Advance(uHost, timeGrid);
+		pde::Solver<decltype(gpuProb), pde::Central2, pde::TrBdf2>(gpuProb).Advance(uGpu, timeGrid);
+
+		auto uGpuHost = CopyMatToHost(uGpu);
+		EXPECT_LT(pde::LInfError(uHost, uGpuHost), 1e-10);
 	}
 
 	TEST(CudaParityTests, Adi2DAnd3DParity)

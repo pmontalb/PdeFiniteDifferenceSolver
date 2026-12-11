@@ -282,10 +282,10 @@ namespace pde::host::kernel
                 return RealT{0.5} * (EvalFlux<RealT, FluxTypeT>(ui, velocity) - alpha * ui);
         };
 
-        // Reconstruct positive (left-biased) and negative (mirrored right-biased) interface fluxes at interface iface (0..n).
-        const auto reconstructPlus = [&](const std::size_t iface) PDE_NOEXCEPT_ALWAYS_INLINE -> RealT
+        // Reconstruct positive (left-biased) and negative (mirrored right-biased) interface fluxes at interface i (0..n).
+        const auto reconstructPlus = [&](const std::size_t i) PDE_NOEXCEPT_ALWAYS_INLINE -> RealT
         {
-            const auto center = iface + ghost - 1;
+            const auto center = i + ghost - 1;
             if constexpr (OrderT == 3)
                 return Weno3Reconstruct<RealT, WeightingT>(fPlus(center - 1), fPlus(center), fPlus(center + 1));
             else if constexpr (OrderT == 5)
@@ -297,9 +297,9 @@ namespace pde::host::kernel
                                                            fPlus(center + 4));
         };
 
-        const auto reconstructMinus = [&](const std::size_t iface) PDE_NOEXCEPT_ALWAYS_INLINE -> RealT
+        const auto reconstructMinus = [&](const std::size_t i) PDE_NOEXCEPT_ALWAYS_INLINE -> RealT
         {
-            const auto center = iface + ghost - 1;
+            const auto center = i + ghost - 1;
             if constexpr (OrderT == 3)
                 return Weno3Reconstruct<RealT, WeightingT>(fMinus(center + 2), fMinus(center + 1), fMinus(center));
             else if constexpr (OrderT == 5)
@@ -311,13 +311,13 @@ namespace pde::host::kernel
                                                            fMinus(center - 3));
         };
 
-        // Numerical flux at the cell interface iface (0..n) between uPadded[iface + ghost - 1] and uPadded[iface + ghost].
-        const auto interfaceFlux = [&](const std::size_t iface) PDE_NOEXCEPT_ALWAYS_INLINE -> RealT
+        // Numerical flux at the cell interface i (0..n) between uPadded[i + ghost - 1] and uPadded[i + ghost].
+        const auto interfaceFlux = [&](const std::size_t i) PDE_NOEXCEPT_ALWAYS_INLINE -> RealT
         {
             if constexpr (FluxTypeT == AdvectionFluxType::Linear)
-                return (velocity >= 0) ? reconstructPlus(iface) : reconstructMinus(iface);
+                return (velocity >= 0) ? reconstructPlus(i) : reconstructMinus(i);
             else
-                return reconstructPlus(iface) + reconstructMinus(iface);
+                return reconstructPlus(i) + reconstructMinus(i);
         };
 
         RealT fLeft = interfaceFlux(0);

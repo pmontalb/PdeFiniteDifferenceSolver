@@ -39,29 +39,17 @@ namespace pde::host::kernel
 											   const std::vector<RealT>& spacings, const std::size_t n, const RealT velocity) noexcept
 	{
 		if constexpr (std::is_same_v<AdvSchemeT, Upwind1>)
-		{
 			AdvectionUpwind1_1D<RealT, AccumulateT, FluxTypeT>(rhs, strideOut, uPadded, spacings.data(), n, velocity);
-		}
 		else if constexpr (std::is_same_v<AdvSchemeT, Central2>)
-		{
 			AdvectionCentral2_1D<RealT, AccumulateT, FluxTypeT>(rhs, strideOut, uPadded, spacings.data(), n, velocity);
-		}
 		else if constexpr (isMusclScheme<AdvSchemeT>)
-		{
 			AdvectionMusclTvd1D<RealT, AdvSchemeT::limiter, FluxTypeT, AccumulateT>(rhs, strideOut, uPadded, n, spacings.front(), velocity);
-		}
 		else if constexpr (isWenoScheme<AdvSchemeT>)
-		{
 			WenoFluxDerivative1D<RealT, AdvSchemeT::order, AdvSchemeT::weighting, FluxTypeT, AccumulateT>(rhs, strideOut, uPadded, n, spacings.front(), velocity);
-		}
 		else if constexpr (isEnoScheme<AdvSchemeT>)
-		{
 			EnoFluxDerivative1D<RealT, AdvSchemeT::order, FluxTypeT, AccumulateT>(rhs, strideOut, uPadded, n, spacings.front(), velocity);
-		}
 		else
-		{
 			static_assert(!std::is_same_v<AdvSchemeT, AdvSchemeT>, "Unsupported advection space scheme");
-		}
 	}
 
 	template<std::floating_point RealT, typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false>
@@ -84,8 +72,10 @@ namespace pde::host::kernel
 								 const std::array<RealT, 2>& velocity, const BoundarySet2D<RealT>& bc, std::vector<RealT>& lineBuf) noexcept
 	{
 		constexpr auto ghost = AdvSchemeT::ghostCells;
+
 		const auto nx = grid.Count(0);
 		const auto ny = grid.Count(1);
+
 		const auto& hx = grid.Spacings(0);
 		const auto& hy = grid.Spacings(1);
 
@@ -112,9 +102,11 @@ namespace pde::host::kernel
 								 const BoundarySet3D<RealT>& bc, std::vector<RealT>& lineBuf) noexcept
 	{
 		constexpr auto ghost = AdvSchemeT::ghostCells;
+
 		const auto nx = grid.Count(0);
 		const auto ny = grid.Count(1);
 		const auto nz = grid.Count(2);
+
 		const auto& hx = grid.Spacings(0);
 		const auto& hy = grid.Spacings(1);
 		const auto& hz = grid.Spacings(2);
@@ -161,48 +153,48 @@ namespace pde::host::kernel
 namespace pde
 {
 	// Reusable spatial scratch: host line buffer on CPU, once-uploaded device grid spacings on GPU (zero per-step H2D).
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct SpatialScratch
 	{
 		// Reusable host buffer for padded 1D line stencils.
 		std::vector<RealT> lineBuf {};
 		// Cached device-side grid spacing arrays per axis.
-		std::array<la::Vector<RealT, ProviderT>, DimT> deviceSpacings {};
+		std::array<la::Vector<RealT, DomainT>, DimT> deviceSpacings {};
 
 		void EnsureGridSpacings(const Grid<DimT, RealT>&) noexcept
-			requires (la::OnHost<ProviderT>())
+			requires (la::OnHost<DomainT>())
 		{
 		}
 
 #ifdef PDE_USE_CUDA
 		void EnsureGridSpacings(const Grid<DimT, RealT>& grid) noexcept
-			requires (!la::OnHost<ProviderT>())
+			requires (!la::OnHost<DomainT>())
 		{
 			if (deviceSpacings[0].Empty())
 			{
 				for (std::size_t d = 0; d < DimT; ++d)
 				{
 					const auto& s = grid.Spacings(d);
-					deviceSpacings[d] = la::Vector<RealT, ProviderT>(s.size());
+					deviceSpacings[d] = la::Vector<RealT, DomainT>(s.size());
 					(void)cudaMemcpy(deviceSpacings[d].Data(), s.data(), s.size() * sizeof(RealT), cudaMemcpyHostToDevice);
 				}
 			}
 		}
 #else
 		void EnsureGridSpacings(const Grid<DimT, RealT>&) noexcept
-			requires (!la::OnHost<ProviderT>())
+			requires (!la::OnHost<DomainT>())
 		{
 		}
 #endif
 	};
 
-	template<typename DiffSchemeT, bool AccumulateT = false, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<typename DiffSchemeT, bool AccumulateT = false, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	inline void EvaluateDiffusionRhs(auto&& rhs, const auto& u, const Grid<DimT, RealT>& grid, const RealT coeff, const BoundarySet<DimT, RealT>& bc,
-									 SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+									 SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
 		static_assert(std::is_same_v<DiffSchemeT, Central2> || std::is_same_v<DiffSchemeT, Central4>, "Diffusion requires Central2 or Central4");
 		scratch.EnsureGridSpacings(grid);
-		if constexpr (la::OnHost<ProviderT>())
+		if constexpr (la::OnHost<DomainT>())
 		{
 			if constexpr (DimT == 1)
 				host::kernel::ApplyDiffusion1D<RealT, DiffSchemeT::order, AccumulateT>(rhs.Data(), u.Data(), grid, coeff, bc, scratch.lineBuf);
@@ -228,12 +220,12 @@ namespace pde
 	}
 
 	template<typename AdvSchemeT, AdvectionFluxType FluxTypeT = AdvectionFluxType::Linear, bool AccumulateT = false, std::size_t DimT, std::floating_point RealT,
-			 la::MemoryDomain ProviderT>
+			 la::MemoryDomain DomainT>
 	inline void EvaluateAdvectionRhs(auto&& rhs, const auto& u, const Grid<DimT, RealT>& grid, const std::array<RealT, DimT>& velocity, const BoundarySet<DimT, RealT>& bc,
-									 SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+									 SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
 		scratch.EnsureGridSpacings(grid);
-		if constexpr (la::OnHost<ProviderT>())
+		if constexpr (la::OnHost<DomainT>())
 		{
 			if constexpr (DimT == 1)
 				host::kernel::ApplyAdvection1D<RealT, AdvSchemeT, FluxTypeT, AccumulateT>(rhs.Data(), u.Data(), grid, velocity[0], bc, scratch.lineBuf);
@@ -259,32 +251,32 @@ namespace pde
 		}
 	}
 
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
-	inline void EvaluateRhs(auto&& rhs, const auto& u, const ParabolicPde<DimT, RealT, ProviderT>& problem, SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
+	inline void EvaluateRhs(auto&& rhs, const auto& u, const ParabolicPde<DimT, RealT, DomainT>& problem, SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		EvaluateDiffusionRhs<DiffScheme, false>(rhs, u, problem.grid, problem.diffusion, problem.bc, scratch);
 	}
 
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT, AdvectionFluxType FluxTypeT>
-	inline void EvaluateRhs(auto&& rhs, const auto& u, const AdvectionPde<DimT, RealT, ProviderT, FluxTypeT>& problem,
-							SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT, AdvectionFluxType FluxTypeT>
+	inline void EvaluateRhs(auto&& rhs, const auto& u, const AdvectionPde<DimT, RealT, DomainT, FluxTypeT>& problem,
+							SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
 		using AdvScheme = typename SpaceSchemeTraits<SpaceSchemeT>::AdvectionScheme;
 		EvaluateAdvectionRhs<AdvScheme, FluxTypeT, false>(rhs, u, problem.grid, problem.velocity, problem.bc, scratch);
 	}
 
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
-	inline void EvaluateRhs(auto&& rhs, const auto& u, const WavePde<DimT, RealT, ProviderT>& problem, SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
+	inline void EvaluateRhs(auto&& rhs, const auto& u, const WavePde<DimT, RealT, DomainT>& problem, SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		const auto c2 = problem.waveSpeed * problem.waveSpeed;
 		EvaluateDiffusionRhs<DiffScheme, false>(rhs, u, problem.grid, c2, problem.bc, scratch);
 	}
 
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
-	inline void EvaluateRhs(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, ProviderT>& problem,
-							SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
+	inline void EvaluateRhs(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, DomainT>& problem,
+							SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
 		using AdvScheme = typename SpaceSchemeTraits<SpaceSchemeT>::AdvectionScheme;
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
@@ -293,18 +285,18 @@ namespace pde
 	}
 
 	// Non-stiff (explicit) part of an Advection-Diffusion PDE for IMEX integrators: -a . grad(u).
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
-	inline void EvaluateExplicitPart(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, ProviderT>& problem,
-									 SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
+	inline void EvaluateExplicitPart(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, DomainT>& problem,
+									 SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
 		using AdvScheme = typename SpaceSchemeTraits<SpaceSchemeT>::AdvectionScheme;
 		EvaluateAdvectionRhs<AdvScheme, AdvectionFluxType::Linear, false>(rhs, u, problem.grid, problem.velocity, problem.bc, scratch);
 	}
 
 	// Stiff (implicit) part of an Advection-Diffusion PDE for IMEX integrators: D * laplacian(u).
-	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
-	inline void EvaluateImplicitPart(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, ProviderT>& problem,
-									 SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+	template<typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
+	inline void EvaluateImplicitPart(auto&& rhs, const auto& u, const AdvectionDiffusionPde<DimT, RealT, DomainT>& problem,
+									 SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		EvaluateDiffusionRhs<DiffScheme, false>(rhs, u, problem.grid, problem.diffusion, problem.bc, scratch);

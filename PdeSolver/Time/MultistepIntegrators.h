@@ -44,13 +44,13 @@ namespace pde
 	template<typename T>
 	inline constexpr bool isMultistepExplicitScheme = isAdamsBashforthScheme<T> || std::is_same_v<T, Leapfrog>;
 
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct MultistepWorkspace
 	{
 		// Circular history of past RHS evaluations for Adams-Bashforth.
-		std::array<FieldStorageT<DimT, RealT, ProviderT>, 4> rhsHistory {};
+		std::array<FieldStorageT<DimT, RealT, DomainT>, 4> rhsHistory {};
 		// Explicit RK4 workspace used during multistep startup steps.
-		ExplicitRkWorkspace<DimT, RealT, ProviderT> startupWs {};
+		ExplicitRkWorkspace<DimT, RealT, DomainT> startupWs {};
 		// Number of populated entries in the RHS history buffer.
 		std::size_t historyCount = 0;
 
@@ -59,7 +59,7 @@ namespace pde
 			for (std::size_t i = 0; i < numSlots; ++i)
 			{
 				if (rhsHistory[i].Empty())
-					rhsHistory[i] = MakeZeroField<ProviderT>(grid);
+					rhsHistory[i] = MakeZeroField<DomainT>(grid);
 			}
 		}
 
@@ -69,7 +69,7 @@ namespace pde
 	template<typename TimeSchemeT, typename SpaceSchemeT, typename ProblemT>
 		requires isMultistepExplicitScheme<TimeSchemeT>
 	inline void StepMultistepExplicit(auto&& uNext, const auto& uCurr, const typename ProblemT::RealType dt, const ProblemT& problem,
-									  MultistepWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::provider>& ws) noexcept
+									  MultistepWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::domain>& ws) noexcept
 	{
 		constexpr auto dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;

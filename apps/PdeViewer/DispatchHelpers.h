@@ -2,7 +2,7 @@
 
 #include "ViewerTypes.h"
 
-#include <PdeSolver/PdeSolver.h>
+#include <PdeSolver/All.h>
 
 #include <memory>
 #include <type_traits>
@@ -37,7 +37,7 @@ namespace viewer
 	{
 		using RealType = double;
 		static constexpr std::size_t dimensions = DimT;
-		static constexpr la::MemoryDomain provider = hostProvider;
+		static constexpr la::MemoryDomain domain = hostProvider;
 		static constexpr std::size_t timeOrder = 1;
 
 		pde::Grid<DimT, double> grid {};

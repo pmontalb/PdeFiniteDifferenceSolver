@@ -56,12 +56,12 @@ namespace pde::device::kernel
 			constexpr auto inv60 = RealT { 1 } / RealT { 60 };
 			// Start with the 1-point stencil at f0 (index 4) and greedily grow to 5 points.
 			RealT dd[9] { fm4, fm3, fm2, fm1, f0, fp1, fp2, fp3, fp4 };
-			int left = 4;
+			std::size_t left = 4;
 
-			for (int level = 1; level < 5; ++level)
+			for (std::size_t level = 1; level < 5; ++level)
 			{
 				// Compute next-level Newton divided differences (constant 1/(k! h^k) factor omitted).
-				for (int j = 0; j < 9 - level; ++j)
+				for (std::size_t j = 0; j < 9 - level; ++j)
 					dd[j] = dd[j + 1] - dd[j];
 				// Shift the stencil left if extending left has a smaller jump than extending right.
 				if (DeviceAbs(dd[left - 1]) <= DeviceAbs(dd[left]))

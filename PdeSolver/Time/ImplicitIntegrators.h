@@ -138,7 +138,7 @@ namespace pde
 	[[nodiscard]] consteval RealT GaussLegendreSqrt3Over6() noexcept
 	{
 		double x = 1.7320508075688772;
-		for (int i = 0; i < 6; ++i)
+		for (std::size_t i = 0; i < 6; ++i)
 			x = 0.5 * (x + 3.0 / x);
 		return static_cast<RealT>(x / 6.0);
 	}
@@ -148,7 +148,7 @@ namespace pde
 	[[nodiscard]] consteval RealT CompositeBdf2Gamma() noexcept
 	{
 		double x = 1.4142135623730950488;
-		for (int i = 0; i < 6; ++i)
+		for (std::size_t i = 0; i < 6; ++i)
 			x = 0.5 * (x + 2.0 / x);
 		return static_cast<RealT>(2.0 - x);
 	}
@@ -159,7 +159,7 @@ namespace pde
 	[[nodiscard]] consteval RealT CompositeBdf3Alpha() noexcept
 	{
 		double a = 0.4358665;
-		for (int i = 0; i < 12; ++i)
+		for (std::size_t i = 0; i < 12; ++i)
 		{
 			const auto f = ((a - 3.0) * a + 1.5) * a - (1.0 / 6.0);
 			const auto df = (3.0 * a - 6.0) * a + 1.5;
@@ -168,21 +168,21 @@ namespace pde
 		return static_cast<RealT>(a);
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct ImplicitWorkspace
 	{
 		// Scratch buffer for right-hand side evaluations.
-		FieldStorageT<DimT, RealT, ProviderT> rhs {};
+		FieldStorageT<DimT, RealT, DomainT> rhs {};
 		// First stage field buffer for multi-stage implicit schemes.
-		FieldStorageT<DimT, RealT, ProviderT> stage1 {};
+		FieldStorageT<DimT, RealT, DomainT> stage1 {};
 		// Second stage field buffer for multi-stage implicit schemes.
-		FieldStorageT<DimT, RealT, ProviderT> stage2 {};
+		FieldStorageT<DimT, RealT, DomainT> stage2 {};
 		// Third stage field buffer for multi-stage implicit schemes.
-		FieldStorageT<DimT, RealT, ProviderT> stage3 {};
+		FieldStorageT<DimT, RealT, DomainT> stage3 {};
 		// Previous-step solution field for BDF2.
-		FieldStorageT<DimT, RealT, ProviderT> uPrev {};
+		FieldStorageT<DimT, RealT, DomainT> uPrev {};
 		// Circular history of past RHS evaluations for Adams-Moulton.
-		std::array<FieldStorageT<DimT, RealT, ProviderT>, 3> rhsHistory {};
+		std::array<FieldStorageT<DimT, RealT, DomainT>, 3> rhsHistory {};
 		// Time step size used in the previous step.
 		RealT dtPrev = 0;
 		// Whether valid previous-step history is available for BDF2.
@@ -190,24 +190,24 @@ namespace pde
 		// Number of populated entries in the RHS history buffer.
 		std::size_t historyCount = 0;
 		// Reusable spatial scratch buffers for operator application.
-		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
+		SpatialScratch<DimT, RealT, DomainT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const std::size_t numStages, const bool needHistory = false, const std::size_t numRhsHist = 0) noexcept
 		{
 			if (rhs.Empty())
-				rhs = MakeZeroField<ProviderT>(grid);
+				rhs = MakeZeroField<DomainT>(grid);
 			if (numStages >= 1 && stage1.Empty())
-				stage1 = MakeZeroField<ProviderT>(grid);
+				stage1 = MakeZeroField<DomainT>(grid);
 			if (numStages >= 2 && stage2.Empty())
-				stage2 = MakeZeroField<ProviderT>(grid);
+				stage2 = MakeZeroField<DomainT>(grid);
 			if (numStages >= 3 && stage3.Empty())
-				stage3 = MakeZeroField<ProviderT>(grid);
+				stage3 = MakeZeroField<DomainT>(grid);
 			if (needHistory && uPrev.Empty())
-				uPrev = MakeZeroField<ProviderT>(grid);
+				uPrev = MakeZeroField<DomainT>(grid);
 			for (std::size_t i = 0; i < numRhsHist; ++i)
 			{
 				if (rhsHistory[i].Empty())
-					rhsHistory[i] = MakeZeroField<ProviderT>(grid);
+					rhsHistory[i] = MakeZeroField<DomainT>(grid);
 			}
 		}
 
@@ -222,11 +222,11 @@ namespace pde
 	template<typename TimeSchemeT, typename SpaceSchemeT, typename ProblemT>
 		requires isImplicitTimeScheme<TimeSchemeT>
 	inline void StepImplicit(auto&& uNext, const auto& uCurr, const typename ProblemT::RealType dt, const ProblemT& problem,
-							 ImplicitWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::provider>& ws) noexcept
+							 ImplicitWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::domain>& ws) noexcept
 	{
 		constexpr auto dim = ProblemT::dimensions;
 		using RealT = typename ProblemT::RealType;
-		constexpr la::MemoryDomain provider = ProblemT::provider;
+		constexpr la::MemoryDomain domain = ProblemT::domain;
 		using AdvScheme = typename SpaceSchemeTraits<SpaceSchemeT>::AdvectionScheme;
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		static_assert(std::is_same_v<DiffScheme, Central2>, "Implicit integrators require Central2 diffusion discretization");
@@ -242,7 +242,7 @@ namespace pde
 			ws.rhs.CopyFrom(uCurr);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, dt);
 
-			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+			FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, dt))
 			{
 				// LCOV_EXCL_START
@@ -270,7 +270,7 @@ namespace pde
 			AddEqualField<dim>(ws.rhs, uCurr, 1, halfDt);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, halfDt);
 
-			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+			FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, halfDt))
 			{
 				// LCOV_EXCL_START
@@ -297,7 +297,7 @@ namespace pde
 			ws.rhs.CopyFrom(uCurr);
 			AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, halfDt);
 
-			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+			FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, halfDt))
 			{
 				// LCOV_EXCL_START
@@ -329,7 +329,7 @@ namespace pde
 			const auto alpha = RealT { 0.5 } * gamma * dt;
 
 			// Factor (I - 0.5 * gamma * dt * L) ONCE for both stages
-			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+			FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 			{
 				// LCOV_EXCL_START
@@ -399,7 +399,7 @@ namespace pde
 			const auto alpha = alphaCoeff * dt;
 
 			// Factor (I - alphaCoeff * dt * L) ONCE for all 3 stages
-			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+			FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 			{
 				// LCOV_EXCL_START
@@ -501,7 +501,7 @@ namespace pde
 			// Save u^n into uPrev before overwriting uNext (handles uNext aliasing uCurr!)
 			ws.uPrev.CopyFrom(uCurr);
 
-			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+			FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, effDt))
 			{
 				// LCOV_EXCL_START
@@ -533,7 +533,7 @@ namespace pde
 			constexpr auto a21 = a11 + sqrt3Over6;
 			const auto alpha = a11 * dt;
 
-			FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+			FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 			if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 			{
 				// LCOV_EXCL_START
@@ -547,8 +547,8 @@ namespace pde
 			ws.stage2.CopyFrom(ws.stage1);
 
 			// 28 block-GS sweeps reduce residual by (1/3)^28 < 4e-14 even for infinitely stiff modes
-			constexpr auto maxSweeps = std::is_same_v<RealT, float> ? 14 : 28;
-			for (int sweep = 0; sweep < maxSweeps; ++sweep)
+			constexpr std::size_t maxSweeps = std::is_same_v<RealT, float> ? 14 : 28;
+			for (std::size_t sweep = 0; sweep < maxSweeps; ++sweep)
 			{
 				// (I - 0.25*dt*A) k1 = L(u^n + a12*dt*k2)
 				ws.stage3.CopyFrom(uCurr);
@@ -624,7 +624,7 @@ namespace pde
 				}
 				AddBoundaryRhs<AdvScheme>(ws.rhs, problem.grid, vel, diff, problem.bc, bImplicit);
 
-				FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+				FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, bImplicit))
 				{
 					// LCOV_EXCL_START
@@ -652,7 +652,7 @@ namespace pde
 			const auto advanceSubsteps = [&](auto&& dst, const std::size_t nSub) -> bool
 			{
 				const auto subDt = dt / static_cast<RealT>(nSub);
-				FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+				FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, subDt))
 					return false;	 // LCOV_EXCL_LINE
 
@@ -726,15 +726,16 @@ namespace pde
 			const auto minH = dt * static_cast<RealT>(1e-5);
 			const auto sqrtCount = std::sqrt(static_cast<RealT>(FieldElementCount<dim>(uNext)));
 
+			constexpr std::size_t maxSubsteps = 1024;
 			RealT remaining = dt;
 			RealT h = dt;
-			for (int iter = 0; iter < 1024 && remaining > 0; ++iter)
+			for (std::size_t iter = 0; iter < maxSubsteps && remaining > 0; ++iter)
 			{
 				if (h > remaining)
 					h = remaining;
 
 				const auto alpha = alphaCoeff * h;
-				FactoredImplicitOperator<dim, RealT, provider, isSym> linSys {};
+				FactoredImplicitOperator<dim, RealT, domain, isSym> linSys {};
 				if (!linSys.template Factor<AdvScheme>(problem.grid, vel, diff, problem.bc, alpha))
 				{
 					// LCOV_EXCL_START

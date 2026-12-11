@@ -43,49 +43,49 @@ namespace pde
 	[[nodiscard]] consteval RealT HundsdorferVerwerTheta() noexcept
 	{
 		double x = 1.4142135623730950488;
-		for (int i = 0; i < 6; ++i)
+		for (std::size_t i = 0; i < 6; ++i)
 			x = 0.5 * (x + 2.0 / x);
 		return static_cast<RealT>(1.0 - 1.0 / x);
 	}
 
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct AdiWorkspace
 	{
 		// First intermediate field buffer for ADI directional sweeps.
-		FieldStorageT<DimT, RealT, ProviderT> bufA {};
+		FieldStorageT<DimT, RealT, DomainT> bufA {};
 		// Second intermediate field buffer for ADI directional sweeps.
-		FieldStorageT<DimT, RealT, ProviderT> bufB {};
+		FieldStorageT<DimT, RealT, DomainT> bufB {};
 		// Third intermediate field buffer for Hundsdorfer-Verwer ADI.
-		FieldStorageT<DimT, RealT, ProviderT> bufC {};
+		FieldStorageT<DimT, RealT, DomainT> bufC {};
 		// Fourth intermediate field buffer for Hundsdorfer-Verwer ADI.
-		FieldStorageT<DimT, RealT, ProviderT> bufD {};
+		FieldStorageT<DimT, RealT, DomainT> bufD {};
 		// Temporary matrix for gathering and solving strided device lines.
-		la::Matrix<RealT, ProviderT> gatherMat {};
+		la::Matrix<RealT, DomainT> gatherMat {};
 		// Reusable spatial scratch buffers for explicit RHS evaluations.
-		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
+		SpatialScratch<DimT, RealT, DomainT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needExtra) noexcept
 		{
 			if (bufA.Empty())
-				bufA = MakeZeroField<ProviderT>(grid);
+				bufA = MakeZeroField<DomainT>(grid);
 			if (bufB.Empty())
-				bufB = MakeZeroField<ProviderT>(grid);
+				bufB = MakeZeroField<DomainT>(grid);
 			if (needExtra)
 			{
 				if (bufC.Empty())
-					bufC = MakeZeroField<ProviderT>(grid);
+					bufC = MakeZeroField<DomainT>(grid);
 				if (bufD.Empty())
-					bufD = MakeZeroField<ProviderT>(grid);
+					bufD = MakeZeroField<DomainT>(grid);
 			}
 		}
 	};
 
 	// Applies the 1D directional operator L_axis(u) along axis AxisT (0=x, 1=y, 2=z) on a 2D/3D field.
-	template<std::size_t AxisT, typename AdvSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t AxisT, typename AdvSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	inline void ApplyDirectionalOperator(auto&& out, const auto& u, const Grid<DimT, RealT>& grid, const RealT velocity, const RealT diffusion,
-										 const BoundarySet<DimT, RealT>& bc, SpatialScratch<DimT, RealT, ProviderT>& scratch) noexcept
+										 const BoundarySet<DimT, RealT>& bc, SpatialScratch<DimT, RealT, DomainT>& scratch) noexcept
 	{
-		if constexpr (la::OnHost<ProviderT>())
+		if constexpr (la::OnHost<DomainT>())
 		{
 			const auto& h = grid.Spacings(AxisT);
 			const auto n = grid.Count(AxisT);
@@ -164,7 +164,7 @@ namespace pde
 	}
 
 	// Factored 1D axis solver for ADI sweeps along axis AxisT (handles both tridiagonal and periodic cyclic systems).
-	template<std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::floating_point RealT, la::MemoryDomain DomainT>
 	class AdiAxisSolver
 	{
 	public:
@@ -172,7 +172,7 @@ namespace pde
 		bool Factor(const std::vector<RealT>& spacings, const RealT velocity, const RealT diffusion, const BoundaryCondition<RealT>& lowBc,
 					const BoundaryCondition<RealT>& highBc, const RealT alpha) noexcept
 		{
-			_op = AssembleTridiagonalAxis<ProviderT, AdvSchemeT>(spacings, velocity, diffusion, lowBc, highBc, -alpha, 1);
+			_op = AssembleTridiagonalAxis<DomainT, AdvSchemeT>(spacings, velocity, diffusion, lowBc, highBc, -alpha, 1);
 			if (_op.isPeriodic)
 				return _cyclic.Factor(_op.matrix, _op.bottomLeft, _op.topRight);
 			return _tridiag.Factor(_op.matrix);
@@ -181,7 +181,7 @@ namespace pde
 		// Solves (I - alpha * L_axis) x = x in-place across all lines of a 2D or 3D field.
 		template<std::size_t AxisT, typename AdvSchemeT, std::size_t DimT>
 		void SolveInPlace(auto&& field, const Grid<DimT, RealT>& grid, const RealT velocity, const RealT diffusion, const BoundarySet<DimT, RealT>& bc,
-						  const RealT alpha, la::Matrix<RealT, ProviderT>& gatherMat) const noexcept
+						  const RealT alpha, la::Matrix<RealT, DomainT>& gatherMat) const noexcept
 		{
 			const auto& h = grid.Spacings(AxisT);
 			const auto& lowBc = bc.Low(AxisT);
@@ -195,7 +195,7 @@ namespace pde
 
 				if constexpr (AxisT == 0)
 				{
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 					{
 						for (std::size_t j = 0; j < ny; ++j)
 							AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + j * ld, 1, h, velocity, diffusion, lowBc, highBc, alpha);
@@ -216,7 +216,7 @@ namespace pde
 				}
 				else
 				{
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 					{
 						for (std::size_t i = 0; i < nx; ++i)
 							AddAxisBoundaryRhs1D<AdvSchemeT>(field.Data() + i, ld, h, velocity, diffusion, lowBc, highBc, alpha);
@@ -227,12 +227,12 @@ namespace pde
 																				   highBc, alpha);
 					}
 
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 					{
 						if (!_op.isPeriodic && ld == nx)
 						{
 							// Direct row-major view along Y (zero transpose, SIMD SolveRowWise!)
-							la::DenseMatrixView<RealT, ProviderT, la::MatrixLayout::RowMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> rowView(field.Data(), ny, nx, nx);
+							la::DenseMatrixView<RealT, DomainT, la::MatrixLayout::RowMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> rowView(field.Data(), ny, nx, nx);
 							if (!_tridiag.Solve(rowView))
 							{
 								// LCOV_EXCL_START
@@ -244,7 +244,7 @@ namespace pde
 						else
 						{
 							if (gatherMat.Rows() != ny || gatherMat.Cols() != nx)
-								gatherMat = la::Matrix<RealT, ProviderT>(ny, nx);
+								gatherMat = la::Matrix<RealT, DomainT>(ny, nx);
 							for (std::size_t i = 0; i < nx; ++i)
 								for (std::size_t j = 0; j < ny; ++j)
 									gatherMat(j, i) = field(i, j);
@@ -265,7 +265,7 @@ namespace pde
 					else
 					{
 						if (gatherMat.Rows() != ny || gatherMat.Cols() != nx)
-							gatherMat = la::Matrix<RealT, ProviderT>(ny, nx);
+							gatherMat = la::Matrix<RealT, DomainT>(ny, nx);
 						device::kernel::GatherScatter2DY<RealT, true>(gatherMat.Data(), gatherMat.LeadingDimension(), field.Data(), ld, nx, ny);
 
 						if (!(_op.isPeriodic ? _cyclic.Solve(gatherMat) : _tridiag.Solve(gatherMat)))
@@ -290,7 +290,7 @@ namespace pde
 
 				if constexpr (AxisT == 0)
 				{
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 					{
 						for (std::size_t k = 0; k < nz; ++k)
 							for (std::size_t j = 0; j < ny; ++j)
@@ -304,7 +304,7 @@ namespace pde
 
 					// Column-major view of nx x (ny * nz) with leading dimension sCol
 					assert(sSlice == sCol * ny);
-					la::DenseMatrixView<RealT, ProviderT, la::MatrixLayout::ColumnMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> matView(field.Data(), nx, ny * nz,
+					la::DenseMatrixView<RealT, DomainT, la::MatrixLayout::ColumnMajor, la::Dynamic, la::Dynamic, la::Dynamic, la::Dynamic> matView(field.Data(), nx, ny * nz,
 																																					 sCol);
 					if (!(_op.isPeriodic ? _cyclic.Solve(matView) : _tridiag.Solve(matView)))
 					{
@@ -318,9 +318,9 @@ namespace pde
 				{
 					const auto nBatches = nx * nz;
 					if (gatherMat.Rows() != ny || gatherMat.Cols() != nBatches)
-						gatherMat = la::Matrix<RealT, ProviderT>(ny, nBatches);
+						gatherMat = la::Matrix<RealT, DomainT>(ny, nBatches);
 
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 					{
 						for (std::size_t k = 0; k < nz; ++k)
 							for (std::size_t i = 0; i < nx; ++i)
@@ -349,7 +349,7 @@ namespace pde
 						// LCOV_EXCL_STOP
 					}
 
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 					{
 						for (std::size_t k = 0; k < nz; ++k)
 							for (std::size_t i = 0; i < nx; ++i)
@@ -368,9 +368,9 @@ namespace pde
 				{
 					const auto nBatches = nx * ny;
 					if (gatherMat.Rows() != nz || gatherMat.Cols() != nBatches)
-						gatherMat = la::Matrix<RealT, ProviderT>(nz, nBatches);
+						gatherMat = la::Matrix<RealT, DomainT>(nz, nBatches);
 
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 					{
 						for (std::size_t j = 0; j < ny; ++j)
 							for (std::size_t i = 0; i < nx; ++i)
@@ -399,7 +399,7 @@ namespace pde
 						// LCOV_EXCL_STOP
 					}
 
-					if constexpr (la::OnHost<ProviderT>())
+					if constexpr (la::OnHost<DomainT>())
 					{
 						for (std::size_t j = 0; j < ny; ++j)
 							for (std::size_t i = 0; i < nx; ++i)
@@ -418,20 +418,20 @@ namespace pde
 		}
 
 	private:
-		TridiagonalOperator1D<RealT, ProviderT> _op {};
-		la::ThomasTridiagonalSolver<RealT, ProviderT> _tridiag {};
-		la::CyclicTridiagonalSolver<RealT, ProviderT> _cyclic {};
+		TridiagonalOperator1D<RealT, DomainT> _op {};
+		la::ThomasTridiagonalSolver<RealT, DomainT> _tridiag {};
+		la::CyclicTridiagonalSolver<RealT, DomainT> _cyclic {};
 	};
 
 	template<typename TimeSchemeT, typename SpaceSchemeT, typename ProblemT>
 		requires isAdiTimeScheme<TimeSchemeT>
 	inline void StepAdi(auto&& uNext, const auto& uCurr, const typename ProblemT::RealType dt, const ProblemT& problem,
-						AdiWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::provider>& ws) noexcept
+						AdiWorkspace<ProblemT::dimensions, typename ProblemT::RealType, ProblemT::domain>& ws) noexcept
 	{
 		constexpr auto dim = ProblemT::dimensions;
 		static_assert(dim == 2 || dim == 3, "ADI integrators require a 2D or 3D PDE problem");
 		using RealT = typename ProblemT::RealType;
-		constexpr la::MemoryDomain provider = ProblemT::provider;
+		constexpr la::MemoryDomain domain = ProblemT::domain;
 		using AdvScheme = typename SpaceSchemeTraits<SpaceSchemeT>::AdvectionScheme;
 		using DiffScheme = typename SpaceSchemeTraits<SpaceSchemeT>::DiffusionScheme;
 		static_assert(std::is_same_v<DiffScheme, Central2>, "ADI integrators require Central2 diffusion");
@@ -439,7 +439,6 @@ namespace pde
 
 		const auto vel = ProblemVelocity(problem);
 		const auto diff = ProblemDiffusion(problem);
-		constexpr la::MemoryDomain domain = provider;
 
 		if constexpr (std::is_same_v<TimeSchemeT, PeacemanRachfordAdi>)
 		{

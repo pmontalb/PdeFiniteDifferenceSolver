@@ -57,36 +57,36 @@ namespace pde
 	template<typename T>
 	inline constexpr bool isWaveTimeScheme = std::is_same_v<T, ExplicitEulerWave> || std::is_same_v<T, VelocityVerlet> || isNewmarkBetaScheme<T>;
 
-	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 	struct WaveWorkspace
 	{
 		// Scratch buffer for wave acceleration evaluations.
-		FieldStorageT<DimT, RealT, ProviderT> accel {};
+		FieldStorageT<DimT, RealT, DomainT> accel {};
 		// Predicted displacement field for Newmark-beta.
-		FieldStorageT<DimT, RealT, ProviderT> uPred {};
+		FieldStorageT<DimT, RealT, DomainT> uPred {};
 		// Predicted velocity field for Newmark-beta.
-		FieldStorageT<DimT, RealT, ProviderT> vPred {};
+		FieldStorageT<DimT, RealT, DomainT> vPred {};
 		// Reusable spatial scratch buffers for Laplacian evaluation.
-		SpatialScratch<DimT, RealT, ProviderT> spatialScratch {};
+		SpatialScratch<DimT, RealT, DomainT> spatialScratch {};
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid, const bool needPredictors) noexcept
 		{
 			if (accel.Empty())
-				accel = MakeZeroField<ProviderT>(grid);
+				accel = MakeZeroField<DomainT>(grid);
 			if (needPredictors)
 			{
 				if (uPred.Empty())
-					uPred = MakeZeroField<ProviderT>(grid);
+					uPred = MakeZeroField<DomainT>(grid);
 				if (vPred.Empty())
-					vPred = MakeZeroField<ProviderT>(grid);
+					vPred = MakeZeroField<DomainT>(grid);
 			}
 		}
 	};
 
-	template<typename TimeSchemeT, typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain ProviderT>
+	template<typename TimeSchemeT, typename SpaceSchemeT, std::size_t DimT, std::floating_point RealT, la::MemoryDomain DomainT>
 		requires isWaveTimeScheme<TimeSchemeT>
-	inline void StepWave(auto&& uNext, auto&& vNext, const auto& uCurr, const auto& vCurr, const RealT dt, const WavePde<DimT, RealT, ProviderT>& problem,
-						 WaveWorkspace<DimT, RealT, ProviderT>& ws) noexcept
+	inline void StepWave(auto&& uNext, auto&& vNext, const auto& uCurr, const auto& vCurr, const RealT dt, const WavePde<DimT, RealT, DomainT>& problem,
+						 WaveWorkspace<DimT, RealT, DomainT>& ws) noexcept
 	{
 		if constexpr (std::is_same_v<TimeSchemeT, ExplicitEulerWave>)
 		{
@@ -154,7 +154,7 @@ namespace pde
 			AddBoundaryRhs<Central2>(ws.accel, problem.grid, vel, diff, problem.bc, alpha);
 
 			// Solve (I - beta * dt^2 * c^2 * L) u^{n+1} = uPred + alpha * b_bc
-			FactoredImplicitOperator<DimT, RealT, ProviderT, true> linSys {};
+			FactoredImplicitOperator<DimT, RealT, DomainT, true> linSys {};
 			if (!linSys.Factor(problem.grid, vel, diff, problem.bc, alpha))
 			{
 				// LCOV_EXCL_START
