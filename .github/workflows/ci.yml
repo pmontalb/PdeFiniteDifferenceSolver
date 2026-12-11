@@ -50,7 +50,10 @@ jobs:
 
       - name: Install compilers & tools
         run: |
-          sudo apt-get update -o Acquire::Retries=5
+          for i in 1 2 3; do
+            sudo apt-get update --error-on=any -o Acquire::Retries=5 && break
+            sleep 5
+          done
           sudo apt-get install -y -o Acquire::Retries=5 gcc-16 g++-16 clang-22 lld-22 llvm-22 ninja-build ccache libgtest-dev libtbb-dev zlib1g-dev cmake libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
           sudo ln -sf /usr/bin/gcc-16 /usr/bin/gcc
           sudo ln -sf /usr/bin/g++-16 /usr/bin/g++
