@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PdeFiniteDifferenceSolver — 1D, 2D &amp; 3D Finite-Difference PDE Library</title>
+  <meta name="description" content="PdeFiniteDifferenceSolver: Non-owning C++20 1D, 2D, and 3D finite-difference PDE library featuring WENO3/5/9, TVD, 30+ explicit/implicit/ADI integrators, SIMD host and CUDA device kernels." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --bg-elevated: #0d1424;
+      --bg-card: rgba(15, 23, 42, 0.78);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-hover: rgba(56, 189, 248, 0.45);
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --accent-3: #34d399;
+      --radius: 16px;
+      --max-w: 1140px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -15%, rgba(56, 189, 248, 0.16), transparent),
+        radial-gradient(ellipse 60% 45% at 85% 20%, rgba(129, 140, 248, 0.12), transparent);
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: rgba(7, 11, 20, 0.75);
+      border-bottom: 1px solid var(--border);
+    }
+
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+
+    .brand {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      font-size: 0.98rem;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 12px var(--accent);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    .hero {
+      padding: 84px 0 56px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      margin-bottom: 22px;
+    }
+
+    h1 {
+      font-size: clamp(2.2rem, 5vw, 3.5rem);
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      margin-bottom: 20px;
+    }
+
+    .gradient-text {
+      background: linear-gradient(135deg, #f8fafc 0%, var(--accent) 55%, var(--accent-2) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .hero-sub {
+      max-width: 740px;
+      font-size: 1.1rem;
+      color: var(--text-muted);
+      margin-bottom: 32px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.94rem;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+
+    .btn:hover { transform: translateY(-2px); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #06101d;
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.25);
+    }
+
+    .btn-secondary {
+      background: var(--bg-elevated);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover { border-color: var(--border-hover); }
+
+    section { padding: 48px 0; }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 28px;
+      flex-wrap: wrap;
+    }
+
+    .section-head h2 {
+      font-size: 1.65rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .section-desc {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-hover);
+      box-shadow: 0 18px 40px rgba(2, 6, 23, 0.55);
+    }
+
+    .card-media {
+      aspect-ratio: 16 / 10;
+      background: #030712;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .card-body {
+      padding: 20px 22px 22px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+
+    .card-body h3 {
+      font-size: 1.12rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .card-body p {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+    }
+
+    .feature-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+
+    .feature-card h3 {
+      font-size: 1.05rem;
+      margin-bottom: 8px;
+      color: var(--accent);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .feature-card p {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+    }
+
+    .wide-media {
+      margin-top: 22px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .wide-media img {
+      width: 100%;
+      display: block;
+    }
+
+    .wide-media-caption {
+      padding: 16px 20px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      border-top: 1px solid var(--border);
+    }
+
+    pre {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      overflow-x: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+      line-height: 1.6;
+      color: var(--text);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 44px;
+      margin-top: 32px;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    footer a:hover { color: var(--accent); }
+
+    @media (max-width: 820px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .nav-links { gap: 16px; font-size: 0.84rem; }
+      .hero { padding: 56px 0 40px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <nav>
+        <a class="brand" href="https://pmontalb.github.io/">
+          <span class="brand-dot"></span>
+          <span>pmontalb / PdeFiniteDifferenceSolver</span>
+        </a>
+        <div class="nav-links">
+          <a href="#showcase">Showcase</a>
+          <a href="#discretizations">Discretizations</a>
+          <a href="#api">API</a>
+          <a href="https://pmontalb.github.io/">Portfolio</a>
+          <a href="https://github.com/pmontalb/PdeFiniteDifferenceSolver" target="_blank" rel="noopener">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="badge">C++20 &bull; SIMD + CUDA &bull; WENO / TVD / ADI / SDIRK</div>
+      <h1><span class="gradient-text">PdeFiniteDifferenceSolver</span></h1>
+      <p class="hero-sub">
+        A modern C++20 non-owning finite-difference PDE solver library for 1D, 2D, and 3D time-dependent
+        PDEs across float and double, built on LinearAlgebra and ImVis with symmetric SIMD host and
+        CUDA device kernels.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/pmontalb/PdeFiniteDifferenceSolver" target="_blank" rel="noopener">View on GitHub</a>
+        <a class="btn btn-secondary" href="https://pmontalb.github.io/">&larr; Back to Portfolio</a>
+      </div>
+    </section>
+
+    <section id="showcase">
+      <div class="section-head">
+        <h2>Animated Showcase (`PdeViewer`)</h2>
+        <span class="section-desc">Live 1D, 2D, and 3D simulations with side-by-side scheme comparisons</span>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-media"><img src="docs/images/burgers_1d_comparison.gif" alt="1D Inviscid Burgers WENO5-Z vs Central2" loading="lazy" /></div>
+          <div class="card-body">
+            <h3>1D Inviscid Burgers: WENO5-Z vs Central2</h3>
+            <p>Sharp shock capturing (WENO5-Z) vs dispersive Gibbs oscillations (Central2) with live L&infin;/L2 error tracking.</p>
+          </div>
+        </article>
+        <article class="card">
+          <div class="card-media"><img src="docs/images/wave_2d.gif" alt="2D Wave Equation Gaussian Ring" loading="lazy" /></div>
+          <div class="card-body">
+            <h3>2D Wave Equation: Gaussian Ring</h3>
+            <p>Symplectic Velocity-Verlet + Central2 rendered as a GPU heatmap with contours and 3D surface.</p>
+          </div>
+        </article>
+        <article class="card">
+          <div class="card-media"><img src="docs/images/advdiff_2d_comparison.gif" alt="2D Advection-Diffusion ADI Comparison" loading="lazy" /></div>
+          <div class="card-body">
+            <h3>2D Advection-Diffusion: ADI Comparison</h3>
+            <p>Side-by-side Hundsdorfer-Verwer ADI vs Douglas-Rachford ADI with pointwise difference heatmap.</p>
+          </div>
+        </article>
+        <article class="card">
+          <div class="card-media"><img src="docs/images/heat_3d.gif" alt="3D Parabolic Heat Slice3D and VolShow" loading="lazy" /></div>
+          <div class="card-body">
+            <h3>3D Parabolic Heat: Slice3D &amp; VolShow</h3>
+            <p>3D Heat equation (Douglas-Rachford ADI) rendered with orthogonal Slice3D planes and ray-marched VolShow.</p>
+          </div>
+        </article>
+      </div>
+
+      <div class="wide-media">
+        <img src="docs/images/convergence_order.png" alt="Convergence Order Log2-Log2 Linear Regression" loading="lazy" />
+        <div class="wide-media-caption">
+          Built-in <strong>Convergence Order</strong> analysis measuring empirical temporal and spatial convergence rates across 1D, 2D, and 3D PDEs with OLS log2-log2 regression.
+        </div>
+      </div>
+    </section>
+
+    <section id="discretizations">
+      <div class="section-head">
+        <h2>Orthogonal Discretizations</h2>
+        <span class="section-desc">Mix and match PDEs, spatial operators, time integrators, and per-face BCs</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="feature-card">
+          <h3>Spatial Schemes</h3>
+          <p>Central2 (uniform &amp; stretched grids), Central4 (SIMD-vectorized), Upwind1, MUSCL-TVD (Minmod, VanLeer, Superbee, MC), WENO3/5/9 (Jiang-Shu &amp; Borges-Z), and SplitSpaceScheme.</p>
+        </div>
+        <div class="feature-card">
+          <h3>Time Integrators</h3>
+          <p>Explicit RK (Euler, RK2/3/4, SSP-RK2/3, RKF45), Adams-Bashforth/Moulton, Leapfrog, Velocity-Verlet, Newmark-Beta, Implicit (BDF2, TR-BDF2, SDIRK3(2), Gauss-Legendre 4), ADI (Peaceman-Rachford, Douglas-Rachford, Hundsdorfer-Verwer), and IMEX-ARK2/SBDF2.</p>
+        </div>
+        <div class="feature-card">
+          <h3>Supported PDEs</h3>
+          <p>Parabolic (Heat/Diffusion), 1st-Order Hyperbolic (Linear Advection &amp; Inviscid Burgers), 2nd-Order Hyperbolic (Wave), and Advection-Diffusion in 1D, 2D, and 3D.</p>
+        </div>
+        <div class="feature-card">
+          <h3>Boundary Conditions &amp; Grids</h3>
+          <p>Per-face Periodic, Dirichlet, Neumann, Robin, and Outflow BCs across Periodic, Uniform, and arbitrary stretched/non-uniform FromCoordinates grids.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="api">
+      <div class="section-head">
+        <h2>Non-Owning Solver API &amp; Build</h2>
+        <span class="section-desc">Zero-copy ping-pong stepping on caller-owned fields</span>
+      </div>
+      <pre>const auto grid = pde::Grid2D&lt;double&gt;::Periodic(
+    { .min = 0.0, .max = 1.0, .count = 64 },
+    { .min = 0.0, .max = 1.0, .count = 64 });
+
+const pde::ParabolicPde2D&lt;double&gt; problem {
+    .grid = grid,
+    .diffusion = 0.05,
+    .bc = pde::BoundarySet2D&lt;double&gt;::Periodic()
+};
+
+auto u = pde::MakeField(grid, [](double x, double y) {
+    return std::sin(2.0 * std::numbers::pi * x) * std::sin(2.0 * std::numbers::pi * y);
+});
+
+pde::Solver&lt;decltype(problem), pde::Central2, pde::PeacemanRachfordAdi&gt; solver(problem);
+solver.Advance(u, pde::TimeGrid&lt;double&gt;::Uniform(0.0, 0.25, 40));</pre>
+    </section>
+  </main>
+
+  <footer class="container">
+    <span>&copy; Paolo Montalbano &mdash; PdeFiniteDifferenceSolver</span>
+    <span>
+      <a href="https://pmontalb.github.io/">Portfolio</a> &bull;
+      <a href="https://github.com/pmontalb/PdeFiniteDifferenceSolver" target="_blank" rel="noopener">Repository</a>
+    </span>
+  </footer>
+</body>
+</html>
