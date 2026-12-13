@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PdeSolver/Core/FieldTypes.h"
+#include "PdeSolver/Kernels/Device/SpaceTime.h"
 #include "PdeSolver/Kernels/Host/Advection.h"
 #include "PdeSolver/Kernels/Host/Boundary.h"
 #include "PdeSolver/Problems/AdvectionPde.h"
@@ -45,6 +46,10 @@ namespace pde
 		std::vector<RealT> lineBuf {};
 		// Host buffer for half-step cell interface values.
 		std::vector<RealT> halfBuf {};
+#ifdef PDE_USE_CUDA
+		// Device buffer for half-step cell interface values.
+		la::device::Vector<RealT> deviceHalfBuf {};
+#endif
 
 		void EnsureAllocated(const Grid<DimT, RealT>& grid) noexcept
 		{
@@ -123,9 +128,29 @@ namespace pde
 	inline void StepSpaceTime(auto&& uNext, const auto& uCurr, const RealT dt, const AdvectionPde<DimT, RealT, DomainT, FluxTypeT>& problem,
 							  SpaceTimeWorkspace<DimT, RealT, DomainT>& ws) noexcept
 	{
-		static_assert(la::OnHost<DomainT>(), "Space-time schemes currently require a host domain");
-
-		const auto sweepLine = [&](RealT* const out, const std::size_t strideOut, const RealT* const in, const std::size_t strideIn, const std::size_t n,
+		if constexpr (la::OnDevice<DomainT>())
+		{
+#ifdef PDE_USE_CUDA
+			static_assert(DimT == 1, "Device space-time schemes currently support 1D problems");
+			const auto n = problem.grid.Count(0);
+			const auto& spacings = problem.grid.Spacings(0);
+			if (ws.deviceHalfBuf.Size() < n + 1)
+				ws.deviceHalfBuf = la::device::Vector<RealT>(n + 1);
+			if constexpr (std::is_same_v<TimeSchemeT, LaxFriedrichs>)
+				device::kernel::StepLaxFriedrichs1D<RealT, FluxTypeT>(uNext.Data(), 1, uCurr.Data(), 1, n, spacings.front(), spacings.back(),
+																	  problem.bc.Low(0), problem.bc.High(0), problem.velocity[0], dt);
+			else if constexpr (std::is_same_v<TimeSchemeT, LaxWendroff>)
+				device::kernel::StepLaxWendroff1D<RealT, FluxTypeT>(uNext.Data(), 1, uCurr.Data(), 1, ws.deviceHalfBuf.Data(), n, spacings.front(),
+																	spacings.back(), problem.bc.Low(0), problem.bc.High(0), problem.velocity[0], dt);
+			else
+				device::kernel::StepMacCormack1D<RealT, FluxTypeT>(uNext.Data(), 1, uCurr.Data(), 1, ws.deviceHalfBuf.Data(), n, spacings.front(),
+																   spacings.back(), problem.bc.Low(0), problem.bc.High(0), problem.velocity[0], dt);
+			return;
+#endif
+		}
+		else
+		{
+			const auto sweepLine = [&](RealT* const out, const std::size_t strideOut, const RealT* const in, const std::size_t strideIn, const std::size_t n,
 								   const std::vector<RealT>& spacings, const BoundaryCondition<RealT>& lowBc, const BoundaryCondition<RealT>& highBc,
 								   const RealT vel, const RealT subDt)
 		{
@@ -224,6 +249,7 @@ namespace pde
 				sweepX(ws.scratch, uNext, RealT { 0.5 } * dt);
 				uNext.CopyFrom(ws.scratch);
 			}
+		}
 		}
 	}
 }	 // namespace pde

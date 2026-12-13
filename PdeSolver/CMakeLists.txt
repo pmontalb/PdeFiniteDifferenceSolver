@@ -11,6 +11,7 @@ if (PDE_USE_CUDA)
 			Kernels/Device/Advection.cu
 			Kernels/Device/Eno.cu
 			Kernels/Device/Weno.cu
+			Kernels/Device/SpaceTime.cu
 	)
 	target_include_directories(PdeSolverCudaKernels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 	target_link_libraries(PdeSolverCudaKernels PUBLIC LinearAlgebra)
