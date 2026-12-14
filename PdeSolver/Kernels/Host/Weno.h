@@ -217,13 +217,14 @@ namespace pde::host::kernel
             }
             else
             {
-                // WENO-Z uses global smoothness tau9 = |b0 - b4| to preserve accuracy at extrema.
-                const auto tau9 = std::abs(b0 - b4);
-                const auto r0 = tau9 / (eps + b0);
-                const auto r1 = tau9 / (eps + b1);
-                const auto r2 = tau9 / (eps + b2);
-                const auto r3 = tau9 / (eps + b3);
-                const auto r4 = tau9 / (eps + b4);
+                // WENO-Z uses global smoothness tau9 to preserve accuracy at extrema while detecting centered shocks.
+                const auto tau9 = std::abs(b0 - b4) + std::abs(b1 - b3) + std::abs(b0 - 2 * b2 + b4);
+                constexpr auto maxRatio = std::is_same_v<RealT, float> ? RealT { 1e12f } : RealT { 1e100 };
+                const auto r0 = std::min(tau9 / (eps + b0), maxRatio);
+                const auto r1 = std::min(tau9 / (eps + b1), maxRatio);
+                const auto r2 = std::min(tau9 / (eps + b2), maxRatio);
+                const auto r3 = std::min(tau9 / (eps + b3), maxRatio);
+                const auto r4 = std::min(tau9 / (eps + b4), maxRatio);
                 return std::make_tuple(d0 * (1 + r0 * r0),
                                        d1 * (1 + r1 * r1),
                                        d2 * (1 + r2 * r2),
